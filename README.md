@@ -33,7 +33,8 @@ Codex dùng model khác thì sửa `CODEX_MODELS` trong `.env` và bảng model 
 - Nhắn việc bình thường. Việc mới: trợ lý đề xuất phạm vi, mức chuyên sâu, ai làm, model; bấm ✅ hoặc nhắn sửa.
 - Gửi kèm file, ảnh. Reply vào tin của agent để hỏi/sửa đúng việc đó.
 - Menu: 📊 Trạng thái (bấm tên agent: tiến độ, dừng, đổi model/mức suy nghĩ, xóa), 📜 Tiến độ, ⏹ Dừng việc.
-- Việc chạy lâu: cứ 5 phút tự báo tiến độ (model rẻ tóm tắt, chỉ gọi trợ lý khi có dấu hiệu bất thường).
+- Việc chạy lâu: cứ 5 phút tự báo tiến độ (model rẻ tóm tắt, chỉ gọi trợ lý khi có dấu hiệu bất thường; các lần sau chỉ nêu điều mới, không có gì mới thì 1 dòng).
+- Tiết kiệm token: bộ nhớ phiên của agent claude vượt `COMPACT_AT` (mặc định 100 nghìn token) thì tự nén sau lượt, vẫn giữ mạch việc; mỗi lần chờ việc bên ngoài (`team waitfor`, `team tmux --wait`) tối đa 4 phút để không phải nạp lại bộ nhớ phiên.
 
 ## Giao diện web
 Mở `http://127.0.0.1:8765` trên máy chạy tool, hoặc nhắn `/web` cho bot để nhận link có sẵn đăng nhập. Mật khẩu: `WEB_PASSWORD` trong `.env`, bỏ trống thì tự sinh ở `state/web_password`.

@@ -37,13 +37,23 @@ real_run, real_say, real_enq, real_prog = team.subprocess.run, team.say, team.en
 said, sent = [], []
 team.say = lambda text, buttons=None, edit=None: said.append(text)
 team.enqueue = lambda to, text, frm, kind, hops, start=True: sent.append((to, kind)) or True
-team.progress = lambda n, k=10: "tiến độ"
-team.subprocess.run = lambda *a, **k: types.SimpleNamespace(stdout="• Đã xong: a\n• Đang làm: b\n• Còn lại: c")
+logs, asked = ["việc 1"], []
+team.progress = lambda n, k=10: logs[-1]
+def fake_model(reply):
+    team.subprocess.run = lambda *a, **k: asked.append(k["input"]) or types.SimpleNamespace(stdout=reply)
+fake_model("• Đã xong: a\n• Đang làm: b\n• Còn lại: c")
 team.report_progress("slide")
-assert "Đang làm: b" in said[-1] and sent == [], (said, sent)
-team.subprocess.run = lambda *a, **k: types.SimpleNamespace(stdout="• Đang làm: ngủ\nCẦN XEM: chờ lâu")
+assert "Đang làm: b" in said[-1] and sent == [] and "Còn lại" in asked[-1] and "ngôi thứ ba" in asked[-1], (said, sent)
+logs.append("việc 2")  # có hành động mới: lần sau chỉ nêu điều mới so với tin trước
+fake_model("• Đang làm: ngủ\nCẦN XEM: chờ lâu")
 team.report_progress("slide")
 assert "CẦN XEM" not in said[-1] and sent == [("main", "watch")], (said, sent)
+assert "Đang làm: b" in asked[-1] and "điều MỚI" in asked[-1], asked[-1]
+team.report_progress("slide")  # không có hành động mới: 1 dòng, không gọi model
+assert len(asked) == 2 and "chưa có gì mới" in said[-1] and len(sent) == 1, (asked, said)
+team.ALERTED.clear()
+team.report_progress("slide")  # im 2 lần liền: báo trợ lý xem
+assert len(asked) == 2 and len(sent) == 2, sent
 team.subprocess.run, team.say, team.enqueue, team.progress = real_run, real_say, real_enq, real_prog
 print("ok watch")
 
@@ -238,6 +248,28 @@ a = {"since": 100}
 assert team.alert_once("x", a, 1000) and not team.alert_once("x", a, 2000) and team.alert_once("x", a, 2900)
 assert team.alert_once("x", {"since": 200}, 2901, "QPAN")  # việc mới: báo ngay
 assert team.seen_issue("x", {"since": 200}) == "QPAN" and team.seen_issue("x", {"since": 300}) == ""  # đã xem → tóm tắt không báo lại
+# bộ nhớ phiên: đo ở lần gọi model gần nhất; vượt ngưỡng thì nén ngay sau lượt, vẫn phiên đó, chi phí nén tính phần tăng
+acc = {"tok": 0, "usd": 0.0}
+team.usage('{"type":"assistant","message":{"usage":{"input_tokens":5,"cache_creation_input_tokens":10,"cache_read_input_tokens":100}}}', acc)
+team.usage('{"type":"assistant","parent_tool_use_id":"t1","message":{"usage":{"input_tokens":9}}}', acc)  # agent phụ: không tính
+assert acc["ctx"] == 115, acc
+real_load, real_turn, real_route = team.load, team.turn, team.route
+team.load = lambda: json.loads(team.REG.read_text())
+team.STATE.mkdir(parents=True, exist_ok=True)
+team.REG.write_text(json.dumps({"big": {"cli": "claude", "role": "r", "session": "S", "sess_usd": 1.0, "usd": 1.0,
+                                        "status": "busy", "pid": os.getpid()}}))
+(team.QUEUE / "big").mkdir(parents=True, exist_ok=True)
+(team.QUEUE / "big" / "1.json").write_text(json.dumps({"from": "user", "text": "việc", "kind": "task", "hops": 0}))
+calls = []
+def fake_turn(name, a, prompt, hops, slash=False):
+    calls.append((prompt[:8], slash, a.get("session")))
+    return ("", "xong", "S", {"tok": 1, "usd": 1.5, "ctx": 0}) if slash else ("xong", "xong", "S", {"tok": 9, "usd": 1.2, "ctx": team.COMPACT_AT * 1000 + 1})
+team.turn, team.route = fake_turn, lambda *a, **k: None
+team.run_agent("big")
+r = team.load()["big"]
+assert [c[1:] for c in calls] == [(False, "S"), (True, "S")] and calls[1][0] == "/compact", calls
+assert abs(r["usd"] - 1.5) < 1e-9 and r["sess_usd"] == 1.5 and r["status"] == "idle" and r["session"] == "S", r
+team.load, team.turn, team.route = real_load, real_turn, real_route
 print("ok cost")
 
 # mốc giờ: mỗi sự kiện trong nhật ký agent và mỗi dòng nhật ký gateway đều có giờ
