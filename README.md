@@ -23,7 +23,9 @@ Mỗi người tự cài trên máy mình, dùng bot và tài khoản Claude/Cod
    - Gateway tự chạy nền, tự bật lại khi khởi động máy.
    - FileVault đang bật thì máy khởi động lại sẽ dừng ở màn hình mật khẩu. Script sẽ nhắc.
 
-   Không cần tự khởi động: bỏ `--autostart`, chạy `tmux new -d -s team './team serve 2>&1 | tee -a logs/gateway.log'`.
+   Không cần tự khởi động: bỏ `--autostart`. Bật/tắt sau cũng được: `./team autostart on|off`, hoặc công tắc trong trang quản trị → Tổng quan.
+
+Bộ cài tạo biểu tượng **Agent Team** (macOS: Launchpad, Spotlight, Desktop; Linux: menu ứng dụng). Bấm vào: hệ thống chưa chạy thì tự bật nền, rồi mở trang quản trị đã đăng nhập sẵn; đang chạy thì mở luôn trang quản trị. Lệnh tương đương: `./team start`. Chỉ một gateway được chạy tại một thời điểm.
 
 Codex dùng model khác thì sửa `CODEX_MODELS` trong `.env` và bảng model trong `assistant/CLAUDE.md`.
 
@@ -33,10 +35,20 @@ Codex dùng model khác thì sửa `CODEX_MODELS` trong `.env` và bảng model 
 - Menu: 📊 Trạng thái (bấm tên agent: tiến độ, dừng, đổi model/mức suy nghĩ, xóa), 📜 Tiến độ, ⏹ Dừng việc.
 - Việc chạy lâu: cứ 5 phút tự báo tiến độ (model rẻ tóm tắt, chỉ gọi trợ lý khi có dấu hiệu bất thường).
 
+## Giao diện web
+Mở `http://127.0.0.1:8765` trên máy chạy tool, hoặc nhắn `/web` cho bot để nhận link có sẵn đăng nhập. Mật khẩu: `WEB_PASSWORD` trong `.env`, bỏ trống thì tự sinh ở `state/web_password`.
+- Đội agent: trạng thái từng agent, đổi model / mức suy nghĩ / tên / icon, giao việc trực tiếp, tiến độ, file sản phẩm, sổ tay, dừng, xóa trí nhớ, xóa agent, tạo agent mới.
+- Trò chuyện: giống hệt chat Telegram và đồng bộ hai chiều (tin nhắn, nút bấm, file; kéo thả file để gửi).
+- Tổng quan: phiên bản, kết nối Telegram, mức dùng token và chi phí, kế hoạch chờ xác nhận, kiểm tra cập nhật, khởi động lại, dừng mọi việc.
+- Nhật ký gateway và từng agent. Thiết lập: sửa `.env` ngay trên web. Nút Thoát: tắt hẳn hệ thống.
+
+Mặc định chỉ mở được trên chính máy đó. Muốn mở từ điện thoại/máy khác cùng mạng: đặt `WEB_HOST=0.0.0.0`. Web chạy HTTP thường, mật khẩu đi không mã hóa, nên chỉ làm vậy trong mạng tin cậy. Mở từ xa qua Internet thì dùng Tailscale, đừng mở cổng ra Internet.
+
 ## Cấu trúc
 | Đường dẫn | Nội dung |
 |---|---|
-| `team` | toàn bộ hệ thống (gateway, lệnh, runner) |
+| `team` | toàn bộ hệ thống (gateway, lệnh, runner, máy chủ web) |
+| `web.html` | giao diện web quản lý |
 | `assistant/CLAUDE.md` | quy tắc của trợ lý; `catalog.md` danh mục agent mẫu; `NOTES.md` sổ tay trợ lý tự ghi |
 | `agents/TÊN/` | agent: `out/` sản phẩm, `NOTES.md` sổ tay |
 | `kb/` | kho chung: tài liệu tra cứu, mẫu (`templates/`), script dùng lại |

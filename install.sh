@@ -31,10 +31,8 @@ mkdir -p logs
 python3 test_team.py >/dev/null && echo "tự kiểm tra: ok"
 if [ ! -f .env ]; then
   cp .env.example .env && chmod 600 .env
-  echo "Đã tạo .env: điền TELEGRAM_TOKEN, chạy ./team serve, nhắn thử bot để lấy CHAT_ID/ALLOWED_USERS, rồi chạy lại."
-  exit 0
+  echo "Đã tạo .env. Cuối bước cài, trang quản trị sẽ mở: vào Thiết lập nhập token bot Telegram."
 fi
-PY=$(python3 -c 'import os, sys; print(os.path.realpath(sys.executable))')
 
 echo "== Quyền và cấu hình cho máy chạy không người trông =="
 if [ "$(uname)" = Darwin ]; then
@@ -78,51 +76,15 @@ if command -v codex >/dev/null 2>&1; then
   codex exec --skip-git-repo-check "Trả lời đúng: ok" >/dev/null 2>&1 && echo "codex: ok" || echo "codex: LỖI, chạy codex login"
 fi
 
-if [ "$1" != "--autostart" ]; then
-  echo "Chạy: tmux new -d -s team './team serve 2>&1 | tee -a logs/gateway.log'"
-  echo "Máy để không người trông: nên chạy ./install.sh --autostart (tự bật lại sau khi khởi động lại máy)."
-  exit 0
+# Biểu tượng "Agent Team": bấm là bật hệ thống (nếu chưa chạy) và mở trang quản trị
+./team shortcut || echo "(chưa tạo được biểu tượng)"
+if [ "$1" = "--autostart" ]; then
+  tmux kill-session -t team 2>/dev/null || true  # chuyển sang chạy nền bằng launchd/systemd, tránh 2 gateway
+  ./team autostart on
+  if [ "$(uname)" != Darwin ]; then
+    sudo loginctl enable-linger "$USER" || echo "(chưa bật linger: hệ thống chỉ chạy khi đã đăng nhập)"
+  fi
 fi
-tmux kill-session -t team 2>/dev/null || true  # tránh 2 gateway cùng nhận tin
-if [ "$(uname)" = Darwin ]; then
-  plist=~/Library/LaunchAgents/com.agent-team.plist
-  mkdir -p ~/Library/LaunchAgents
-  cat > "$plist" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
- <key>Label</key><string>com.agent-team</string>
- <key>ProgramArguments</key><array><string>$PY</string><string>$DIR/team</string><string>serve</string></array>
- <key>EnvironmentVariables</key><dict><key>PATH</key><string>$PATH</string></dict>
- <key>WorkingDirectory</key><string>$DIR</string>
- <key>RunAtLoad</key><true/>
- <key>KeepAlive</key><true/>
- <key>StandardOutPath</key><string>$DIR/logs/gateway.log</string>
- <key>StandardErrorPath</key><string>$DIR/logs/gateway.log</string>
-</dict></plist>
-EOF
-  launchctl bootout "gui/$(id -u)/com.agent-team" 2>/dev/null || true
-  launchctl bootstrap "gui/$(id -u)" "$plist"
-  echo "Đã bật tự chạy (launchd). Tắt: launchctl bootout gui/$(id -u)/com.agent-team"
-else
-  unit=~/.config/systemd/user/agent-team.service
-  mkdir -p ~/.config/systemd/user
-  cat > "$unit" <<EOF
-[Unit]
-Description=Agent team gateway (Telegram)
-[Service]
-WorkingDirectory=$DIR
-Environment=PATH=$PATH
-ExecStart=$PY $DIR/team serve
-Restart=always
-RestartSec=5
-# chỉ dừng gateway, không giết agent đang làm dở
-KillMode=process
-[Install]
-WantedBy=default.target
-EOF
-  systemctl --user daemon-reload
-  systemctl --user enable --now agent-team
-  sudo loginctl enable-linger "$USER" || echo "(chưa bật linger: bot chỉ chạy khi đã đăng nhập)"
-  echo "Đã bật tự chạy (systemd). Xem log: journalctl --user -u agent-team -f"
-fi
+./team start
+echo "Xong. Lần sau bấm biểu tượng Agent Team để mở trang quản trị (chưa chạy thì nó tự bật)."
+[ "$1" = "--autostart" ] || echo "Muốn tự chạy cùng máy: ./install.sh --autostart, hoặc bật trong trang quản trị → Tổng quan."

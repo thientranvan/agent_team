@@ -9,6 +9,7 @@ import tempfile
 TMP = Path(tempfile.mkdtemp())  # test không bao giờ đụng state/ thật, không nhắn Telegram thật
 team.STATE, team.LOGS, team.AGENTS, team.KB, team.UPLOADS = (TMP / d for d in ("state", "logs", "agents", "kb", "uploads"))
 team.QUEUE, team.REG, team.PLAN = team.STATE / "queue", team.STATE / "registry.json", team.STATE / "plan.json"
+team.CHATLOG = team.STATE / "chat.jsonl"
 team.TOKEN = team.CHAT_ID = ""
 
 r, s = "", None
@@ -137,3 +138,54 @@ team.update()
 assert "v3" in msgs[-1] and "ok" in (dst / "test_team.py").read_text(), msgs
 team.ROOT = real_root
 print("ok update")
+
+# giao diện web: phải đăng nhập; tin gửi từ web vào hàng đợi trợ lý và hiện trong chat; không tải được file ngoài phạm vi
+import threading, urllib.request, urllib.error
+team.tg = lambda *a, **k: {"message_id": 7}
+team.say, team.sysmsg = real_say, lambda t: None  # các test trên đã thay say/sysmsg
+team.load = lambda: {"main": {"cli": "claude", "role": "trợ lý", "status": "idle"}}
+sent = []
+team.enqueue = lambda to, text, frm, kind, hops, start=True: sent.append((to, text)) or True
+srv = team.ThreadingHTTPServer(("127.0.0.1", 0), team.Web)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+base = f"http://127.0.0.1:{srv.server_address[1]}"
+def call(path, body=None, cookie="", xteam="1"):
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(base + path, data, {"X-Team": xteam, "Cookie": cookie})
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, json.loads(r.read() or b"{}"), r.headers
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}"), e.headers
+assert b"Agent Team" in urllib.request.urlopen(base + "/").read()
+assert call("/api/state")[0] == 401
+code, _, h = call("/login", {"password": team.web_password()})
+ck = h["Set-Cookie"].split(";")[0]
+assert code == 200 and ck.startswith("tt="), (code, h)
+assert call("/api/send", {"text": "soạn báo cáo"}, ck, xteam="")[0] == 401  # thiếu X-Team: chặn trang lạ gửi thay
+assert call("/api/send", {"text": "soạn báo cáo"}, ck)[0] == 200 and sent[-1] == ("main", "soạn báo cáo"), sent
+code, st, _ = call("/api/state?since=-1", cookie=ck)
+assert code == 200 and [e["kind"] for e in st["chat"]] == ["user"] and st["agents"][0]["name"] == "main", st
+assert call(f"/api/state?since={st['offset']}&gen={st['gen']}", cookie=ck)[1]["chat"] == []
+assert call("/api/file?path=/etc/passwd", cookie=ck)[0] == 403
+team.say("tin bot", [[team.btn("✅", "ok")]])
+new = call(f"/api/state?since={st['offset']}&gen={st['gen']}", cookie=ck)[1]["chat"]
+assert new[0]["kind"] == "bot" and new[0]["mid"] == 7 and new[0]["buttons"][0][0]["callback_data"] == "ok", new
+srv.shutdown()
+print("ok web")
+
+# không cho chạy 2 gateway; launchd/systemd: lỗi thì tự bật lại, bấm Thoát (mã 0) thì tắt hẳn
+import fcntl, plistlib
+team.STATE.mkdir(parents=True, exist_ok=True)
+with open(team.STATE / "gateway.lock", "a") as lk:
+    assert team.gateway_running() is False
+    fcntl.flock(lk, fcntl.LOCK_EX)
+    assert team.gateway_running() is True
+assert team.gateway_running() is False
+f = team.service_file(TMP / "svc")
+if team.MAC:
+    pl = plistlib.loads(f.read_bytes())
+    assert pl["ProgramArguments"][-1] == "serve" and pl["KeepAlive"] == {"SuccessfulExit": False} and pl["RunAtLoad"], pl
+else:
+    assert "Restart=on-failure" in f.read_text() and "KillMode=process" in f.read_text()
+print("ok service")

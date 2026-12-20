@@ -12,12 +12,17 @@
   team post "text"                         nhắn vào chat, tự gắn tên agent
   team file PATH ["chú thích"]             gửi file vào chat
   team waitfor "lệnh kiểm tra" [--until REGEX]                  chờ việc bên ngoài, xong là dừng ngay
+  team start                               bật hệ thống (nếu chưa chạy) rồi mở trang quản trị
+  team autostart on|off|status             tự khởi động cùng máy
+  team shortcut                            tạo biểu tượng "Agent Team" để bấm
 
 Cấu hình: .env (xem .env.example). Trong chat: bàn phím menu, /status /log /stop /reset /help.
 """
-import argparse, fcntl, html, json, os, re, signal, subprocess, sys, threading, time, uuid
-import urllib.error, urllib.request
+import argparse, fcntl, hashlib, hmac, html, itertools, json, mimetypes, os, plistlib, re, secrets, shlex, shutil, signal
+import socket, subprocess, sys, threading, time, uuid, webbrowser
+import urllib.error, urllib.parse, urllib.request
 from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -53,6 +58,9 @@ MODELS = {"claude": ["haiku", "sonnet", "opus", "fable"],  # nút chọn nhanh t
 DEFAULTS = {"claude": ("opus", "high"), "codex": ("gpt-6.1-sol", "medium")}  # khi chưa ai chọn: luôn hiện model/effort cụ thể
 CONFIRM = "[CHỜ XÁC NHẬN]"  # trợ lý kết thúc đề xuất bằng dòng này → hiện nút Đồng ý / Hủy
 LOG_MAX = 10 * 2**20
+CHATLOG, CHAT_MAX = STATE / "chat.jsonl", 5 * 2**20  # toàn bộ cuộc chat, giao diện web đọc để hiện giống hệt Telegram
+WEB_HOST, WEB_PORT = E("WEB_HOST", "127.0.0.1"), int(E("WEB_PORT", "8765"))  # 0.0.0.0 = mở cho mạng LAN; cổng 0 = tắt web
+START, TG = time.time(), {"ok": 0.0}  # TG["ok"]: lần cuối nhận được tin từ Telegram (gateway)
 
 WORKER = """# Agent "{name}"
 Mảng phụ trách: {role}
@@ -103,7 +111,7 @@ Thư mục gợi ý: `templates/` (mẫu slide, Word...), `tra-cuu/` (kết qu�
 
 """
 COMMANDS = [("status", "Đội agent đang làm gì"), ("log", "Tiến độ agent"), ("stop", "Dừng việc đang chạy"),
-            ("reset", "Xóa trí nhớ: /reset [tên]"), ("help", "Hướng dẫn")]
+            ("reset", "Xóa trí nhớ: /reset [tên]"), ("web", "Mở giao diện quản lý"), ("help", "Hướng dẫn")]
 KEYS = {"📊 Trạng thái": "status", "📜 Tiến độ": "log", "⏹ Dừng việc": "stop", "❓ Hướng dẫn": "help"}
 KEYBOARD = {"keyboard": [[{"text": "📊 Trạng thái"}, {"text": "📜 Tiến độ"}], [{"text": "⏹ Dừng việc"}, {"text": "❓ Hướng dẫn"}]],
             "resize_keyboard": True, "is_persistent": True}
@@ -201,31 +209,50 @@ def tg(method, data, files=None, timeout=30):
         return json.load(r)["result"]
 
 
-def say(text, buttons=None, edit=None):
-    """Gửi (hoặc sửa) tin HTML. buttons: list = nút inline, dict = reply_markup bất kỳ. HTML hỏng thì gửi chữ thường."""
+def chatlog(**e):
+    """Ghi 1 sự kiện của cuộc chat (tin bot, tin người dùng, file, sửa tin) để giao diện web hiện giống hệt Telegram."""
+    e["t"] = time.time()
+    try:
+        STATE.mkdir(parents=True, exist_ok=True)
+        if CHATLOG.exists() and CHATLOG.stat().st_size > CHAT_MAX:
+            os.replace(CHATLOG, CHATLOG.with_suffix(".jsonl.1"))
+        with open(CHATLOG, "a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)  # nhiều tiến trình (gateway, runner) cùng ghi
+            f.write(json.dumps(e, ensure_ascii=False) + "\n")
+    except OSError as err:
+        print(f"[chatlog lỗi: {err}]", file=sys.stderr, flush=True)
+
+
+def say(text, buttons=None, edit=None, log=True):
+    """Gửi (hoặc sửa) tin HTML. buttons: list = nút inline, dict = reply_markup bất kỳ. HTML hỏng thì gửi chữ thường.
+    log=True: ghi vào chat.jsonl cho web (kể cả khi Telegram lỗi)."""
     data = {"chat_id": CHAT_ID, "text": text, "parse_mode": "HTML", "link_preview_options": {"is_disabled": True}}
     if buttons:
         data["reply_markup"] = buttons if isinstance(buttons, dict) else {"inline_keyboard": buttons}
+    res = None
     try:
-        return tg("editMessageText", dict(data, message_id=edit)) if edit else tg("sendMessage", data)
+        res = tg("editMessageText", dict(data, message_id=edit)) if edit else tg("sendMessage", data)
     except urllib.error.HTTPError as e:
         err = e.read().decode(errors="replace")
         if "not modified" in err:
             return None
         print(f"[say lỗi: {err[:200]}]", file=sys.stderr, flush=True)
+        try:
+            txt = plain(text)
+            for i in range(0, len(txt), 4000):
+                d = {"chat_id": CHAT_ID, "text": txt[i:i + 4000]}
+                if "reply_markup" in data and i + 4000 >= len(txt):
+                    d["reply_markup"] = data["reply_markup"]
+                res = tg("sendMessage", d)
+        except Exception as e2:
+            print(f"[say lỗi: {e2}] {plain(text)[:200]}", file=sys.stderr, flush=True)
     except Exception as e:
         print(f"[say lỗi: {e}] {plain(text)[:200]}", file=sys.stderr, flush=True)
-        return None
-    try:
-        txt = plain(text)
-        for i in range(0, len(txt), 4000):
-            d = {"chat_id": CHAT_ID, "text": txt[i:i + 4000]}
-            if "reply_markup" in data and i + 4000 >= len(txt):
-                d["reply_markup"] = data["reply_markup"]
-            tg("sendMessage", d)
-    except Exception as e:
-        print(f"[say lỗi: {e}] {plain(text)[:200]}", file=sys.stderr, flush=True)
-    return None
+    if log:
+        kb = buttons if isinstance(buttons, list) else (buttons or {}).get("inline_keyboard")
+        mid = edit or (res.get("message_id") if isinstance(res, dict) else None)
+        chatlog(kind="edit" if edit else "bot", mid=mid, html=text, buttons=kb or None)
+    return res
 
 
 def say_md(text, head=""):
@@ -308,6 +335,8 @@ def set_agent(name, model=None, effort=None, icon=None, title=None):
         sys.exit(f"model không hợp lệ: {model}")
     if icon and (len(icon) > 8 or re.search(r"[\s<>&]", icon)):
         sys.exit("icon phải là 1 emoji")
+    if effort and effort not in EFFORTS:
+        sys.exit(f"effort phải là một trong {', '.join(EFFORTS)}")
     if title and len(title) > 40:
         sys.exit("tên hiển thị tối đa 40 ký tự")
     with registry() as reg:
@@ -420,7 +449,14 @@ def send_file(path, caption=""):
     if p.stat().st_size > 50 * 2**20:
         sys.exit("file > 50MB, bot Telegram không gửi được; hãy gửi đường dẫn Drive")
     cap = f"📎 {who(ME)}: {esc(caption)}" if ME != "user" else esc(caption)
-    tg("sendDocument", {"chat_id": CHAT_ID, "caption": cap[:1024], "parse_mode": "HTML"}, {"document": p}, timeout=300)
+    res, err = None, ""
+    try:
+        res = tg("sendDocument", {"chat_id": CHAT_ID, "caption": cap[:1024], "parse_mode": "HTML"}, {"document": p}, timeout=300)
+    except Exception as e:
+        err = str(e)
+    chatlog(kind="file", mid=(res or {}).get("message_id"), path=str(p.resolve()), html=cap)  # web vẫn tải được nếu Telegram lỗi
+    if res is None:
+        sys.exit(f"gửi Telegram lỗi: {err} (file vẫn xem được trên giao diện web)")
     print("đã gửi")
 
 
@@ -723,6 +759,10 @@ def command(cmd, arg):
         sysmsg(stop(arg))
     elif cmd == "reset":
         sysmsg(reset(arg or MAIN))
+    elif cmd == "web":
+        local = WEB_HOST in ("127.0.0.1", "localhost")
+        say(f"🖥 <b>Giao diện quản lý</b>: <a href=\"{esc(web_url(True))}\">mở</a> (link có sẵn đăng nhập, đừng chia sẻ)"
+            + ("\n<i>Chỉ mở được trên chính máy chạy tool. Muốn mở từ máy khác: Thiết lập → WEB_HOST=0.0.0.0.</i>" if local else ""))
     else:
         say(HELP, KEYBOARD)
 
@@ -755,7 +795,12 @@ def on_button(data, mid):
         say(*status_view(), edit=mid)
         return msg
     elif cmd in ("ok", "no"):  # trả lời đề xuất của trợ lý; bỏ nút để không bấm 2 lần
-        tg("editMessageReplyMarkup", {"chat_id": CHAT_ID, "message_id": mid, "reply_markup": {"inline_keyboard": []}})
+        try:
+            if mid:
+                tg("editMessageReplyMarkup", {"chat_id": CHAT_ID, "message_id": mid, "reply_markup": {"inline_keyboard": []}})
+        except Exception as e:
+            print(f"[bỏ nút lỗi: {e}]", file=sys.stderr, flush=True)
+        chatlog(kind="markup", mid=mid)
         if cmd == "no":
             PLAN.unlink(missing_ok=True)
             enqueue(MAIN, "Người dùng đã hủy đề xuất vừa rồi.", "gateway", "note", 0, start=False)
@@ -789,13 +834,10 @@ def handle(u):
     if chat != CHAT_ID or user not in ALLOWED:  # chỉ nhận lệnh từ đúng chat + đúng người
         print(f"bỏ qua: chat_id={chat} user_id={user} ({frm.get('first_name')}): {text[:80]}", flush=True)
         return
-    if text in KEYS:
-        return command(KEYS[text], "")
-    if text.startswith("/"):
-        word, _, arg = text[1:].partition(" ")
-        cmd = word.split("@")[0]
-        if cmd in {c for c, _ in COMMANDS} | {"start"}:
-            return command(cmd, arg.strip())
+    fname = (m.get("document") or {}).get("file_name") or ("ảnh" if "photo" in m else "tin thoại" if "voice" in m else "file")
+    chatlog(kind="user", html=esc(text) + (f"\n📎 {esc(fname)}" if has_file else ""), via="tele")
+    if not has_file and dispatch_cmd(text):
+        return
     if has_file:
         try:
             path = save_upload(m)
@@ -806,6 +848,24 @@ def handle(u):
     reply = (m.get("reply_to_message") or {}).get("text")
     if reply:  # trợ lý tự hiểu người dùng đang nói về agent/việc nào
         text = f"(Người dùng trả lời tin: «{first_line(reply, 200)}»)\n{text}"
+    to_main(text)
+
+
+def dispatch_cmd(text):
+    """Phím menu hoặc lệnh /: xử lý luôn, trả True. Tin thường: False."""
+    if text in KEYS:
+        command(KEYS[text], "")
+        return True
+    if text.startswith("/"):
+        word, _, arg = text[1:].partition(" ")
+        cmd = word.split("@")[0]
+        if cmd in {c for c, _ in COMMANDS} | {"start"}:
+            command(cmd, arg.strip())
+            return True
+    return False
+
+
+def to_main(text):
     PLAN.unlink(missing_ok=True)  # người dùng nhắn tiếp (vd sửa đề xuất) thì kế hoạch cũ hết hiệu lực
     enqueue(MAIN, text, "user", "task", 0)
     print(f"→ trợ lý: {text[:100]}", flush=True)
@@ -853,20 +913,25 @@ def update():
     def git(*a):
         return subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True)
     if git("fetch", "-q").returncode:
-        return  # không phải repo git / mất mạng
+        return "không kiểm tra được git (mất mạng hoặc không cài bằng git clone)"
     up = git("rev-parse", "@{u}").stdout.strip()
-    if not up or up in BAD or git("rev-list", "--count", "HEAD..@{u}").stdout.strip() in ("", "0"):
-        return
+    if not up or git("rev-list", "--count", "HEAD..@{u}").stdout.strip() in ("", "0"):
+        return "đang là bản mới nhất"
+    if up in BAD:
+        return "bản mới trên git đã thử và bị lỗi, đang giữ bản cũ"
     old = git("rev-parse", "HEAD").stdout.strip()
     r = git("merge", "--ff-only", "-q", "@{u}")
     if r.returncode:
         BAD.add(up)
-        return sysmsg(f"có bản mới trên git nhưng không tự cập nhật được (máy có sửa đổi riêng): {first_line(r.stderr, 200)}")
-    if subprocess.run([sys.executable, str(ROOT / "test_team.py")], capture_output=True).returncode:
+        msg = f"có bản mới trên git nhưng không tự cập nhật được (máy có sửa đổi riêng): {first_line(r.stderr, 200)}"
+    elif subprocess.run([sys.executable, str(ROOT / "test_team.py")], capture_output=True).returncode:
         BAD.add(up)
         git("reset", "--keep", old)  # --keep: không đụng sửa đổi riêng của máy
-        return sysmsg("bản mới trên git không qua tự kiểm tra, giữ bản cũ")
-    sysmsg(f"đã cập nhật bản mới: {git('log', '-1', '--format=%s').stdout.strip()}")
+        msg = "bản mới trên git không qua tự kiểm tra, giữ bản cũ"
+    else:
+        msg = f"đã cập nhật bản mới: {git('log', '-1', '--format=%s').stdout.strip()}"
+    sysmsg(msg)
+    return msg
 
 
 def update_loop():
@@ -895,10 +960,17 @@ def watch_loop():
 
 
 def serve():
-    if not TOKEN:
-        sys.exit("thiếu TELEGRAM_TOKEN trong .env")
+    global GW_LOCK
     for d in (STATE, LOGS, AGENTS, QUEUE, KB / "templates", UPLOADS):
         d.mkdir(parents=True, exist_ok=True)
+    GW_LOCK = open(STATE / "gateway.lock", "a")  # giữ suốt đời gateway; execv đóng fd nên bản nạp lại lấy lại được
+    try:
+        fcntl.flock(GW_LOCK, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("gateway đã chạy rồi, không chạy thêm (mở trang quản trị: ./team start)", flush=True)
+        sys.exit(0)  # mã 0: launchd/systemd không cố bật lại
+    if not TOKEN:
+        print("CHƯA CÓ TELEGRAM_TOKEN: mở giao diện web → Thiết lập để nhập (./team start)", flush=True)
     for f, t in ((KB / "README.md", KB_README), (ROOT / "assistant" / "NOTES.md", "# Sổ tay của trợ lý\n")):
         if not f.exists():
             f.write_text(t)
@@ -917,6 +989,14 @@ def serve():
     except Exception as e:
         print(f"setMyCommands lỗi: {e}", flush=True)
     threading.Thread(target=watch_loop, daemon=True).start()
+    if WEB_PORT:
+        try:
+            srv = ThreadingHTTPServer((WEB_HOST, WEB_PORT), Web)
+            srv.daemon_threads = True
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            print(f"giao diện web: {web_url()} (mật khẩu: WEB_PASSWORD trong .env hoặc state/web_password; hoặc nhắn /web cho bot)", flush=True)
+        except OSError as e:
+            print(f"không mở được giao diện web cổng {WEB_PORT}: {e}", flush=True)
     if UPDATE_HOURS:
         threading.Thread(target=update_loop, daemon=True).start()
     if sys.platform == "darwin" and not E("TEAM_AWAKE"):  # máy không người trông: không ngủ khi gateway còn chạy (lúc cắm điện)
@@ -935,9 +1015,13 @@ def serve():
                 os.execv(sys.executable, [sys.executable, str(src), "serve"])
             except SyntaxError as e:
                 sysmsg(f"team có lỗi cú pháp, gateway giữ bản cũ: {e}")
+        if not TOKEN:  # chưa cấu hình bot: chỉ chạy giao diện web
+            time.sleep(2)
+            continue
         try:
             updates = tg("getUpdates", {"offset": offset, "timeout": 20,
                                         "allowed_updates": ["message", "callback_query"]}, timeout=30)
+            TG["ok"] = time.time()
         except Exception as e:
             print(f"getUpdates lỗi: {e}", flush=True)
             updates = []
@@ -949,6 +1033,517 @@ def serve():
             except Exception as e:
                 print(f"lỗi xử lý update: {type(e).__name__}: {e}", flush=True)
         off_f.write_text(str(offset))
+
+# ---------- giao diện web (cùng tiến trình gateway) ----------
+SETTINGS = [  # (khóa .env, nhãn, nhóm, mặc định, bí mật)
+    ("TELEGRAM_TOKEN", "Token bot (từ @BotFather)", "Telegram", "", True),
+    ("CHAT_ID", "Chat ID", "Telegram", "", False),
+    ("ALLOWED_USERS", "User ID được phép (cách nhau dấu phẩy)", "Telegram", "", False),
+    ("WEB_PASSWORD", "Mật khẩu giao diện web", "Giao diện web", "tự sinh, xem state/web_password", True),
+    ("WEB_HOST", "Địa chỉ (127.0.0.1 = chỉ máy này, 0.0.0.0 = cả mạng LAN)", "Giao diện web", "127.0.0.1", False),
+    ("WEB_PORT", "Cổng (0 = tắt web)", "Giao diện web", "8765", False),
+    ("DRIVE", "Thư mục Google Drive", "Agent", "~/Library/CloudStorage", False),
+    ("MAX_AGENTS", "Số agent tối đa", "Agent", "8", False),
+    ("TASK_TIMEOUT", "Giây tối đa cho 1 lượt agent", "Agent", "3600", False),
+    ("ASSISTANT_TIMEOUT", "Giây tối đa cho 1 lượt trợ lý", "Agent", "900", False),
+    ("AGENT_TOOLS", "Công cụ của agent (default = đủ bộ, tốn token hơn)", "Agent",
+     "Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch", False),
+    ("CODEX_MODELS", "Model codex hiện trên menu", "Agent", "gpt-6.1-sol,gpt-6.3-astra", False),
+    ("WATCH_MINUTES", "Báo tiến độ mỗi (phút, 0 = tắt)", "Theo dõi & cập nhật", "5", False),
+    ("SUMMARY_MODEL", "Model tóm tắt tiến độ", "Theo dõi & cập nhật", "haiku", False),
+    ("MAIN_RESET_HOURS", "Trợ lý mở phiên mới sau (giờ nghỉ)", "Theo dõi & cập nhật", "6", False),
+    ("UPDATE_HOURS", "Kiểm tra bản mới trên git mỗi (giờ, 0 = tắt)", "Theo dõi & cập nhật", "1", False),
+]
+NUMERIC = {"MAX_AGENTS", "TASK_TIMEOUT", "ASSISTANT_TIMEOUT", "WATCH_MINUTES", "MAIN_RESET_HOURS", "UPDATE_HOURS", "WEB_PORT"}
+
+
+def web_password():
+    if E("WEB_PASSWORD"):
+        return E("WEB_PASSWORD")
+    f = STATE / "web_password"
+    if not f.exists():
+        STATE.mkdir(parents=True, exist_ok=True)
+        f.write_text(secrets.token_urlsafe(9))
+        f.chmod(0o600)
+    return f.read_text().strip()
+
+
+def web_token():  # giá trị cookie; đổi mật khẩu là mọi phiên đăng nhập cũ hết hạn
+    return hashlib.sha256(f"agent-team:{web_password()}".encode()).hexdigest()
+
+
+def same(a, b):
+    return hmac.compare_digest(str(a).encode(), str(b).encode())
+
+
+def lan_ip():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))  # UDP không gửi gói nào, chỉ để biết IP mạng LAN
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
+
+
+def web_url(login=False):
+    host = lan_ip() if WEB_HOST in ("0.0.0.0", "") else WEB_HOST
+    return f"http://{host}:{WEB_PORT}/" + (f"?t={web_token()}" if login else "")
+
+
+def agents_json():
+    now, out = time.time(), []
+    for n, a in load().items():
+        b = busy(a)
+        out.append({"name": n, "label": label(n, a), "icon": avatar(n, a), "cli": a.get("cli", "claude"),
+                    "model": a.get("model"), "effort": a.get("effort"), "role": a.get("role", ""), "busy": b,
+                    "mins": int((now - a.get("since", now)) // 60) if b else 0, "task": a.get("task", "") if b else "",
+                    "queued": len(queued(n)), "tok": a.get("tok", 0), "usd": a.get("usd", 0), "last": a.get("last")})
+    return out
+
+
+def api_state(q):
+    """Tin chat mới kể từ byte `since` (-1 = tải lại) + trạng thái đội agent. Web gọi mỗi giây."""
+    since = int(q.get("since", -1))
+    size = CHATLOG.stat().st_size if CHATLOG.exists() else 0
+    gen = str(CHATLOG.stat().st_ino) if CHATLOG.exists() else "0"  # file mới (xoay vòng, ghi lại) thì trang tải lại từ đầu
+    reset = since < 0 or since > size or q.get("gen") != gen
+    start = max(0, size - 400_000) if reset else since
+    chat, data = [], b""
+    if size > start:
+        with open(CHATLOG, "rb") as f:
+            f.seek(start)
+            data = f.read(size - start)
+        data = data[:data.rfind(b"\n") + 1]
+        lines = data.decode("utf-8", "replace").split("\n")
+        for line in lines[1 if reset and start else 0:]:
+            try:
+                chat.append(json.loads(line))
+            except ValueError:
+                pass
+    return {"offset": start + len(data), "gen": gen, "reset": reset, "chat": chat, "agents": agents_json(),
+            "telegram": time.time() - TG["ok"] < 90}
+
+
+def api_agent(q):
+    n = q.get("name", "")
+    a = load().get(n)
+    if a is None:
+        raise ValueError(f"không có agent {n}")
+    out, notes = adir(n) / "out", adir(n) / "NOTES.md"
+    files = [f for f in itertools.islice(out.rglob("*"), 3000) if f.is_file()] if out.exists() else []
+    files = sorted(files, key=lambda f: -f.stat().st_mtime)[:60]
+    return {"progress": progress(n, 40), "brief": a.get("brief", ""), "owners": a.get("owners", []),
+            "notes": notes.read_text()[:20000] if notes.exists() else "",
+            "files": [{"path": str(f.resolve()), "name": str(f.relative_to(out)), "size": f.stat().st_size,
+                       "t": f.stat().st_mtime} for f in files]}
+
+
+def api_system(q):
+    def git(*a):
+        return subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True).stdout.strip()
+    reg = load()
+    return {"version": git("log", "-1", "--date=format:%d/%m/%Y %H:%M", "--format=%h · %s · %cd") or "(không cài bằng git)", "host": socket.gethostname(),
+            "pid": os.getpid(), "uptime": time.time() - START, "python": sys.version.split()[0], "web": web_url(),
+            "web_local": WEB_HOST in ("127.0.0.1", "localhost"), "telegram": time.time() - TG["ok"] < 90,
+            "update_hours": UPDATE_HOURS, "watch": WATCH_MINUTES, "max_agents": MAX_AGENTS, "root": str(ROOT),
+            "tok": sum(a.get("tok", 0) for a in reg.values()), "usd": sum(a.get("usd", 0) for a in reg.values()),
+            "plan": json.loads(PLAN.read_text()) if PLAN.exists() else [], "models": MODELS, "efforts": EFFORTS,
+            "autostart": autostart_on(), "mac": MAC}
+
+
+def api_log(q):
+    n = q.get("name", "gateway")
+    if n != "gateway":
+        return {"text": progress(n, 120)}
+    f = LOGS / "gateway.log"
+    if not f.exists():
+        return {"text": "(chưa có logs/gateway.log)"}
+    with open(f, "rb") as fh:
+        fh.seek(max(0, f.stat().st_size - 200_000))
+        return {"text": "\n".join(fh.read().decode("utf-8", "replace").splitlines()[-400:])}
+
+
+def env_lines():
+    f = ROOT / ".env"
+    return f.read_text().splitlines() if f.exists() else []
+
+
+def get_settings(q):
+    cur = {k.strip(): v.strip() for k, _, v in (l.partition("=") for l in env_lines()) if not k.strip().startswith("#")}
+    return {"items": [{"key": k, "label": lab, "group": g, "default": d, "secret": sec, "set": bool(cur.get(k)),
+                       "value": "" if sec else cur.get(k, "")} for k, lab, g, d, sec in SETTINGS]}
+
+
+def save_settings(data):
+    """Ghi .env (giữ nguyên dòng khác và chú thích) rồi khởi động lại gateway để áp dụng. Bỏ trống = về mặc định."""
+    keys, lines = {k: sec for k, _, _, _, sec in SETTINGS}, env_lines()
+    for k, v in data.items():
+        if k not in keys:
+            continue
+        v = str(v).strip()
+        if keys[k] and not v:
+            continue  # ô bí mật bỏ trống = giữ nguyên
+        if "\n" in v or "\r" in v:
+            raise ValueError(f"{k}: không được xuống dòng")
+        if v and k in NUMERIC:
+            try:
+                float(v)
+            except ValueError:
+                raise ValueError(f"{k} phải là số")
+        if k == "TELEGRAM_TOKEN" and not re.fullmatch(r"\d+:[\w-]{20,}", v):
+            raise ValueError("token bot không đúng dạng 123456:ABC...")
+        idx = [i for i, l in enumerate(lines) if l.partition("=")[0].strip() == k]
+        for i in reversed(idx):
+            del lines[i]
+        if v:
+            lines.insert(idx[0] if idx else len(lines), f"{k}={v}")
+            os.environ[k] = os.path.expanduser(v)
+        else:
+            os.environ.pop(k, None)  # tiến trình mới (execv) thừa hưởng biến môi trường, phải bỏ cả ở đây
+    tmp = ROOT / ".env.tmp"
+    tmp.write_text("\n".join(lines) + "\n")
+    tmp.chmod(0o600)
+    os.replace(tmp, ROOT / ".env")
+    sysmsg("đã lưu thiết lập từ web, khởi động lại gateway")
+    later(restart)
+
+
+def later(fn):  # chạy sau khi đã trả lời trình duyệt
+    threading.Thread(target=lambda: (time.sleep(0.7), fn()), daemon=True).start()
+
+
+def restart():
+    os.execv(sys.executable, [sys.executable, str(ROOT / "team"), "serve"])
+
+
+def stop_all():
+    names = [n for n, a in load().items() if busy(a)]
+    for n in names:
+        stop(n)
+    return names
+
+
+def quit_all():
+    names = stop_all()
+    sysmsg("hệ thống đã tắt từ giao diện web" + (f" (đã dừng {', '.join(names)})" if names else "")
+           + ". Bật lại: chạy ./team serve, hoặc khởi động lại máy nếu đã cài tự chạy.")
+    later(lambda: os._exit(0))  # thoát bình thường: launchd/systemd không tự bật lại
+
+
+def web_send(d):
+    text = (d.get("text") or "").strip()
+    if not text:
+        raise ValueError("tin nhắn trống")
+    chatlog(kind="user", html=esc(text), via="web")
+    say(f"👤 <i>Bạn (từ web):</i>\n{md(text)}", log=False)  # chat Telegram cũng đủ cả cuộc trò chuyện
+    if not dispatch_cmd(text):
+        to_main(text)
+
+
+def web_upload(body, headers):
+    name = re.sub(r"[^\w.\-]", "_", urllib.parse.unquote(headers.get("X-Filename") or "file"))[-100:]
+    text = urllib.parse.unquote(headers.get("X-Text") or "").strip()
+    UPLOADS.mkdir(exist_ok=True)
+    dest = UPLOADS / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}"
+    dest.write_bytes(body)
+    chatlog(kind="file", path=str(dest.resolve()), html=esc(text), via="web", user=True)
+    try:  # gửi sang Telegram để hai bên giống nhau
+        tg("sendDocument", {"chat_id": CHAT_ID, "caption": f"👤 Bạn (từ web): {text}"[:1024]}, {"document": dest}, timeout=300)
+    except Exception as e:
+        say(f"👤 <i>Bạn (từ web) gửi file</i> <code>{esc(dest.name)}</code> (không chuyển được sang Telegram: {esc(e)})", log=False)
+    to_main(f"{text}\n(Người dùng gửi file: {dest})".strip())
+    return {"ok": True}
+
+
+def web_spawn(d):
+    name, cli, role = (d.get("name") or "").strip(), d.get("cli") or "claude", (d.get("role") or "").strip()
+    if cli not in DEFAULTS:
+        raise ValueError("CLI phải là claude hoặc codex")
+    if not role or not d.get("icon"):
+        raise ValueError("cần mảng phụ trách và icon")
+    if d.get("effort") and d["effort"] not in EFFORTS:
+        raise ValueError("effort không hợp lệ")
+    spawn(name, cli, role, d.get("model") or None, d.get("effort") or None, d["icon"].strip())
+    if d.get("title"):
+        set_agent(name, title=d["title"])
+
+
+def web_set(d):
+    if not set_agent(d["name"], d.get("model") or None, d.get("effort") or None, d.get("icon") or None, d.get("title") or None):
+        raise ValueError(f"không có agent {d['name']}")
+
+
+def web_task(d):
+    if not (d.get("text") or "").strip():
+        raise ValueError("nội dung trống")
+    send(d["name"], d["text"].strip(), new=bool(d.get("new")))
+
+
+def web_restart(d):
+    sysmsg("khởi động lại gateway (từ web)")
+    later(restart)
+
+
+def servable(p):
+    """Chỉ cho tải file trong agents/, uploads/, kb/ hoặc file đã gửi trong chat (chặn đọc lung tung trên máy)."""
+    if not p.is_file():
+        return False
+    if any(p.is_relative_to(r.resolve()) for r in (AGENTS, UPLOADS, KB, ROOT / "assistant" / "out")):
+        return True
+    if not CHATLOG.exists():
+        return False
+    target = json.dumps(str(p), ensure_ascii=False)
+    return any('"kind": "file"' in l and target in l for l in CHATLOG.read_text(errors="replace").splitlines())
+
+
+def act(fn, toast=False):
+    def run(d):
+        r = fn(d)
+        if toast:
+            sysmsg(f"{r} (từ web)")
+            return {"toast": r}
+        return r
+    return run
+
+
+GETS = {"/api/state": api_state, "/api/agent": api_agent, "/api/system": api_system, "/api/log": api_log,
+        "/api/settings": get_settings}
+POSTS = {
+    "/api/send": web_send,
+    "/api/button": lambda d: {"toast": on_button(d.get("data") or "", d.get("mid"))},
+    "/api/agent/set": web_set,
+    "/api/agent/spawn": web_spawn,
+    "/api/agent/task": web_task,
+    "/api/agent/stop": act(lambda d: stop(d["name"]), True),
+    "/api/agent/reset": act(lambda d: reset(d["name"]), True),
+    "/api/agent/delete": act(lambda d: stop(d["name"], remove=True), True),
+    "/api/settings": save_settings,
+    "/api/system/update": lambda d: {"toast": update()},
+    "/api/system/restart": web_restart,
+    "/api/system/stopall": lambda d: {"toast": f"đã dừng {len(stop_all())} việc"},
+    "/api/system/quit": lambda d: quit_all(),
+    "/api/system/autostart": act(lambda d: set_autostart(bool(d.get("on"))), True),
+}
+SEC = [("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), ("X-Frame-Options", "DENY")]
+
+
+class Web(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def reply(self, code, body=b"", ctype="application/json; charset=utf-8", headers=()):
+        if not isinstance(body, bytes):
+            body = json.dumps(body, ensure_ascii=False).encode()
+        self.send_response(code)
+        for k, v in [("Content-Type", ctype), ("Content-Length", str(len(body))), ("Cache-Control", "no-store"), *SEC, *headers]:
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def authed(self):
+        m = re.search(r"(?:^|;\s*)tt=([0-9a-f]{64})", self.headers.get("Cookie", ""))
+        return bool(m) and same(m.group(1), web_token())
+
+    def cookie(self, value, age=31536000):
+        return ("Set-Cookie", f"tt={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}")
+
+    def do_GET(self):
+        u = urllib.parse.urlparse(self.path)
+        q = dict(urllib.parse.parse_qsl(u.query))
+        if u.path == "/":
+            if q.get("t") and same(q["t"], web_token()):  # link đăng nhập gửi qua /web trên Telegram
+                return self.reply(303, headers=[("Location", "/"), self.cookie(web_token())])
+            csp = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; "
+                   "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+            return self.reply(200, (ROOT / "web.html").read_bytes(), "text/html; charset=utf-8", [("Content-Security-Policy", csp)])
+        if not self.authed():
+            return self.reply(401, {"error": "Chưa đăng nhập"})
+        try:
+            if u.path == "/api/file":
+                p = Path(q.get("path", "")).expanduser().resolve()
+                if not servable(p):
+                    return self.reply(403, {"error": "không được xem file này"})
+                ctype = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
+                inline = ctype in ("application/pdf", "text/plain") or (ctype.startswith("image/") and "svg" not in ctype)
+                return self.reply(200, p.read_bytes(), ctype, [
+                    ("Content-Disposition", f"{'inline' if inline else 'attachment'}; filename*=UTF-8''{urllib.parse.quote(p.name)}"),
+                    ("Content-Security-Policy", "sandbox")])  # file do agent tạo không chạy được script trên trang quản lý
+            fn = GETS.get(u.path)
+            self.reply(200, fn(q)) if fn else self.reply(404, {"error": "không có"})
+        except (ValueError, KeyError, SystemExit) as e:
+            self.reply(400, {"error": str(e)})
+        except Exception as e:
+            self.reply(500, {"error": f"{type(e).__name__}: {e}"})
+
+    def do_POST(self):
+        u = urllib.parse.urlparse(self.path)
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > 50 * 2**20:
+            return self.reply(413, {"error": "file > 50MB"})
+        body = self.rfile.read(n)
+        if u.path == "/logout":
+            return self.reply(200, {"ok": True}, headers=[self.cookie("", 0)])
+        if u.path == "/login":
+            try:
+                pw = json.loads(body or b"{}").get("password") or ""
+            except ValueError:
+                pw = ""
+            if same(pw, web_password()):
+                return self.reply(200, {"ok": True}, headers=[self.cookie(web_token())])
+            time.sleep(1)  # chậm đoán mật khẩu
+            return self.reply(401, {"error": "Sai mật khẩu"})
+        if not self.authed() or self.headers.get("X-Team") != "1":  # X-Team: trang lạ không gửi lệnh thay người dùng được
+            return self.reply(401, {"error": "Chưa đăng nhập"})
+        try:
+            if u.path == "/api/upload":
+                return self.reply(200, web_upload(body, self.headers))
+            fn = POSTS.get(u.path)
+            if not fn:
+                return self.reply(404, {"error": "không có"})
+            self.reply(200, fn(json.loads(body or b"{}")) or {"ok": True})
+        except (ValueError, KeyError, SystemExit) as e:
+            self.reply(400, {"error": str(e)})
+        except Exception as e:
+            self.reply(500, {"error": f"{type(e).__name__}: {e}"})
+
+
+# ---------- chạy nền, tự khởi động, lối tắt ----------
+MAC, LABEL = sys.platform == "darwin", "com.agent-team"
+PLIST = Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
+UNIT = Path.home() / ".config" / "systemd" / "user" / "agent-team.service"
+APP = Path.home() / "Applications" / "Agent Team.app"
+
+
+def user_path():
+    """PATH đầy đủ (có claude, codex, brew). Ghi lại mỗi khi chạy từ Terminal, vì launchd/lối tắt chỉ có PATH tối thiểu."""
+    f = STATE / "path"
+    if shutil.which("claude"):
+        STATE.mkdir(parents=True, exist_ok=True)
+        f.write_text(os.environ["PATH"])
+    return f.read_text().strip() if f.exists() else os.environ["PATH"]
+
+
+def gateway_running():
+    STATE.mkdir(parents=True, exist_ok=True)
+    with open(STATE / "gateway.lock", "a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(f, fcntl.LOCK_UN)
+            return False
+        except OSError:
+            return True
+
+
+def service_file(path):
+    """Cấu hình launchd (macOS) / systemd (Linux) chạy gateway nền: lỗi thì tự bật lại, bấm Thoát thì tắt hẳn."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    LOGS.mkdir(parents=True, exist_ok=True)
+    cmd, log = [sys.executable, str(ROOT / "team"), "serve"], str(LOGS / "gateway.log")
+    if MAC:
+        path.write_bytes(plistlib.dumps({
+            "Label": LABEL, "ProgramArguments": cmd, "EnvironmentVariables": {"PATH": user_path()},
+            "WorkingDirectory": str(ROOT), "RunAtLoad": True, "KeepAlive": {"SuccessfulExit": False},
+            "StandardOutPath": log, "StandardErrorPath": log}))
+    else:
+        path.write_text(f'[Unit]\nDescription=Agent team gateway (Telegram + web)\n[Service]\nWorkingDirectory={ROOT}\n'
+                        f'Environment="PATH={user_path()}"\nExecStart={" ".join(shlex.quote(c) for c in cmd)}\n'
+                        f"Restart=on-failure\nRestartSec=5\nStandardOutput=append:{log}\nStandardError=append:{log}\n"
+                        "# chỉ dừng gateway, không giết agent đang làm dở\nKillMode=process\n[Install]\nWantedBy=default.target\n")
+    return path
+
+
+def systemctl(*a):
+    return subprocess.run(["systemctl", "--user", *a], capture_output=True, text=True)
+
+
+def autostart_on():
+    if MAC:
+        return PLIST.exists()
+    return bool(shutil.which("systemctl")) and systemctl("is-enabled", "agent-team").stdout.strip() == "enabled"
+
+
+def set_autostart(on):
+    if MAC:
+        service_file(PLIST) if on else PLIST.unlink(missing_ok=True)  # launchd đọc thư mục này lúc đăng nhập
+    else:
+        if not shutil.which("systemctl"):
+            raise ValueError("máy không có systemd, hãy tự thêm ./team start vào chương trình khởi động")
+        service_file(UNIT)
+        systemctl("daemon-reload")
+        systemctl("enable" if on else "disable", "agent-team")
+    return "đã bật tự khởi động cùng máy" if on else "đã tắt tự khởi động cùng máy"
+
+
+def start_service():
+    """Bật gateway qua launchd/systemd. Trên macOS quyền truy cập file khi đó tính cho Python, không cho lối tắt."""
+    if MAC:
+        job = f"gui/{os.getuid()}/{LABEL}"
+        if subprocess.run(["launchctl", "print", job], capture_output=True).returncode == 0:
+            return subprocess.run(["launchctl", "kickstart", job], capture_output=True).returncode == 0
+        plist = service_file(PLIST if PLIST.exists() else STATE / f"{LABEL}.plist")  # ngoài LaunchAgents = chỉ phiên này
+        return subprocess.run(["launchctl", "bootstrap", f"gui/{os.getuid()}", str(plist)], capture_output=True).returncode == 0
+    if shutil.which("systemctl"):
+        if not UNIT.exists():
+            service_file(UNIT)
+            systemctl("daemon-reload")
+        return systemctl("start", "agent-team").returncode == 0
+    return False
+
+
+def web_up():
+    try:
+        urllib.request.urlopen(f"http://127.0.0.1:{WEB_PORT}/", timeout=1).close()
+        return True
+    except Exception:
+        return False
+
+
+def start():
+    """Lối tắt: chưa chạy thì bật gateway chạy nền, rồi mở trang quản trị (đã đăng nhập sẵn)."""
+    if not gateway_running():
+        if not start_service():
+            LOGS.mkdir(parents=True, exist_ok=True)
+            subprocess.Popen([sys.executable, str(ROOT / "team"), "serve"], cwd=ROOT, start_new_session=True,
+                             stdin=subprocess.DEVNULL, stdout=open(LOGS / "gateway.log", "a"), stderr=subprocess.STDOUT)
+    if not WEB_PORT:
+        return print("gateway đang chạy; giao diện web đang tắt (WEB_PORT=0)")
+    for _ in range(60):
+        if web_up():
+            break
+        time.sleep(0.5)
+    else:
+        sys.exit(f"không bật được hệ thống, xem {LOGS / 'gateway.log'}")
+    local = WEB_HOST in ("0.0.0.0", "", "127.0.0.1", "localhost")
+    webbrowser.open(f"http://127.0.0.1:{WEB_PORT}/?t={web_token()}" if local else web_url(True))
+    print("đã mở trang quản trị")
+
+
+def shortcut():
+    """Tạo biểu tượng "Agent Team" (macOS: ~/Applications + Desktop; Linux: menu ứng dụng)."""
+    user_path()  # ghi lại PATH đầy đủ cho lần bấm biểu tượng sau này
+    run = f"{shlex.quote(sys.executable)} {shlex.quote(str(ROOT / 'team'))} start"
+    if MAC:
+        APP.parent.mkdir(exist_ok=True)
+        shutil.rmtree(APP, ignore_errors=True)
+        quoted = '"' + run.replace("\\", "\\\\").replace('"', '\\"') + '"'
+        subprocess.run(["osacompile", "-o", str(APP), "-e", f"do shell script {quoted}"], check=True, capture_output=True)
+        shutil.copy(ROOT / "assets" / "icon.icns", APP / "Contents" / "Resources" / "applet.icns")
+        os.utime(APP)  # Finder nạp lại icon
+        link = Path.home() / "Desktop" / APP.name
+        try:
+            if not link.exists():
+                link.symlink_to(APP)
+        except OSError:
+            pass
+        return print(f"đã tạo {APP} (tìm 'Agent Team' trong Spotlight/Launchpad, hoặc trên Desktop)")
+    d = Path.home() / ".local" / "share" / "applications" / "agent-team.desktop"
+    d.parent.mkdir(parents=True, exist_ok=True)
+    d.write_text(f'[Desktop Entry]\nType=Application\nName=Agent Team\nComment=Mở trang quản trị nhóm agent\n'
+                 f'Exec="{sys.executable}" "{ROOT / "team"}" start\nIcon={ROOT / "assets" / "icon.svg"}\nTerminal=false\nCategories=Utility;\n')
+    d.chmod(0o755)
+    print(f"đã tạo {d} (tìm 'Agent Team' trong menu ứng dụng)")
 
 
 def main():
@@ -981,6 +1576,9 @@ def main():
     s.add_argument("steps", nargs=argparse.REMAINDER)
     for c in ("stop", "kill", "_run"):
         sub.add_parser(c).add_argument("name")
+    sub.add_parser("start", help="bật hệ thống nếu chưa chạy, rồi mở trang quản trị")
+    sub.add_parser("shortcut", help="tạo biểu tượng Agent Team để bấm")
+    sub.add_parser("autostart", help="tự khởi động cùng máy").add_argument("mode", choices=["on", "off", "status"])
     sub.add_parser("post").add_argument("text")
     s = sub.add_parser("waitfor")
     s.add_argument("check", help="lệnh kiểm tra (chạy qua shell)")
@@ -1018,6 +1616,13 @@ def main():
         send_file(a.path, a.caption)
     elif a.cmd == "waitfor":
         waitfor(a.check, a.until, a.every, a.max)
+    elif a.cmd == "start":
+        start()
+    elif a.cmd == "shortcut":
+        shortcut()
+    elif a.cmd == "autostart":
+        print(set_autostart(a.mode == "on") if a.mode != "status" else
+              ("đang bật" if autostart_on() else "đang tắt") + " tự khởi động cùng máy")
 
 
 if __name__ == "__main__":
