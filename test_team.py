@@ -189,3 +189,87 @@ if team.MAC:
 else:
     assert "Restart=on-failure" in f.read_text() and "KillMode=process" in f.read_text()
 print("ok service")
+
+# trợ lý chủ động: điểm tin, tổng kết, nhắc việc đúng hẹn, mỗi thứ đúng 1 lần; nút duyệt từng đề xuất
+from datetime import datetime as dt
+team.VIEC, team.PULSE = TMP / "VIEC.md", team.STATE / "pulse.json"
+team.BRIEF_AT, team.RECAP_AT, team.QUIET = "07:30", "21:00", "22-8"
+team.VIEC.write_text(team.VIEC_MD.replace("## Hẹn ngày\n", "## Hẹn ngày\n- [ ] 2026-12-21 14:00 · xem ChatGPT sửa xong chưa\n"
+                                                         "- [ ] 2026-12-22 · nhắc nộp báo cáo\n- [x] 2026-12-20 10:00 · đã xong\n")
+                     .replace("## Định kỳ\n", "## Định kỳ\n- 09:00 · rà server\n- CN 20:00 · dọn file tạm\n"))
+got = []
+team.enqueue = lambda to, text, frm, kind, hops, start=True: got.append((to, text, frm, kind)) or True
+def at(s):
+    got.clear(); team.pulse(dt.strptime(s, "%Y-%m-%d %H:%M")); return [g[1] for g in got]
+assert at("2026-12-21 06:00") == []  # chưa tới giờ, giờ im lặng
+b = at("2026-12-21 07:31")
+assert len(b) == 1 and b[0].startswith("[ĐIỂM TIN SÁNG] Thứ Hai 21/12/2026") and got[0][2:] == ("user", "pulse"), got
+assert at("2026-12-21 07:45") == []  # không lặp
+assert at("2026-12-21 09:05") == ["[NHẮC VIỆC] Thứ Hai 21/12/2026 09:05\nĐến hạn trong sổ việc:\n- 09:00 · rà server"]
+assert at("2026-12-21 14:00")[0].endswith("xem ChatGPT sửa xong chưa") and at("2026-12-21 15:00") == []
+assert at("2026-12-21 21:00")[0].startswith("[TỔNG KẾT NGÀY]")
+assert at("2026-12-21 23:30") == []
+b = at("2026-12-22 07:30")  # hẹn không giờ: gộp vào điểm tin; định kỳ 09:00 hôm qua không bù
+assert len(b) == 1 and "nhắc nộp báo cáo" in b[0] and "rà server" not in b[0], b
+assert at("2026-12-22 13:00") == []  # định kỳ lỡ quá 3 giờ (máy tắt): không bù
+at("2026-12-27 07:30"); assert at("2026-12-27 20:01")[0].endswith("dọn file tạm") and at("2026-12-27 21:00")[0].startswith("[TỔNG KẾT TUẦN]")
+assert at("2026-12-23 22:30") == []  # lỡ tổng kết (máy vừa bật) trong giờ im lặng: không bù
+assert at("2026-12-24 07:50") == [] and at("2026-12-24 08:01")[0].startswith("[ĐIỂM TIN SÁNG]")  # 7:30 máy ngủ: bù khi hết giờ im lặng
+assert team.fmt({"kind": "pulse", "from": "user", "text": "[ĐIỂM TIN SÁNG] x"}) == "[ĐIỂM TIN SÁNG] x"
+shown = []
+team.say = lambda text, buttons=None, edit=None, log=True: shown.append((text, buttons))
+team.route("main", ["user"], "☀️ Điểm tin\n1. Việc A\n2. Việc B\n[ĐỀ XUẤT 2]", "xong", 0, 5)
+text, kb = shown[-1]
+assert "[ĐỀ XUẤT" not in text and [b["callback_data"] for r in kb for b in r] == ["do:1", "do:2", "do:all", "do:later"], shown
+team.chatlog(kind="bot", mid=42, html=text, buttons=kb)
+team.tg, sent = (lambda *a, **k: {}), []
+team.to_main = lambda t: sent.append(t)
+team.on_button("do:2", 42)
+assert "«✅ 2»" in sent[-1] and "Việc B" in sent[-1], sent
+assert [b["callback_data"] for r in team.logged(42)[1] for b in r] == ["do:1", "do:all", "do:later"]  # bấm rồi thì mất nút đó
+team.on_button("do:1", 42)
+assert team.logged(42)[1] == []  # hết đề xuất lẻ: bỏ hết nút
+print("ok pulse")
+
+# chi phí: claude báo cộng dồn cả phiên → mỗi lượt chỉ tính phần tăng; cảnh báo cùng việc không đánh thức trợ lý liên tục
+assert team.turn_cost({"session": "S", "sess_usd": 9.0}, "S", 9.25) == 0.25
+assert team.turn_cost({"session": "S", "sess_usd": 9.0}, "T", 0.4) == 0.4 and team.turn_cost({}, "S", 1.5) == 1.5
+a = {"since": 100}
+assert team.alert_once("x", a, 1000) and not team.alert_once("x", a, 2000) and team.alert_once("x", a, 2900)
+assert team.alert_once("x", {"since": 200}, 2901, "QPAN")  # việc mới: báo ngay
+assert team.seen_issue("x", {"since": 200}) == "QPAN" and team.seen_issue("x", {"since": 300}) == ""  # đã xem → tóm tắt không báo lại
+print("ok cost")
+
+# mốc giờ: mỗi sự kiện trong nhật ký agent và mỗi dòng nhật ký gateway đều có giờ
+team.LOGS.mkdir(parents=True, exist_ok=True)
+(team.LOGS / "ts.log").write_text('{"_t":1797780000,"type":"item.completed","item":{"type":"command_execution","command":"ls"}}\n'
+                                  '{"type":"item.completed","item":{"type":"agent_message","text":"cũ"}}\n')
+assert team.progress("ts") == team.time.strftime("[%H:%M] ", team.time.localtime(1797780000)) + "🔧 ls\n💬 cũ", team.progress("ts")
+import io
+buf = io.StringIO()
+w = team.Stamped(buf)
+w.write("a\nb"); w.write("c\n")
+assert team.re.fullmatch(r"(\[\d\d/\d\d \d\d:\d\d:\d\d\] (a|bc)\n){2}", buf.getvalue()), buf.getvalue()
+print("ok time")
+
+# tmux: dán, Enter riêng, thấy chạy mới báo đã gửi; đang chạy thì không gửi chồng; --wait chờ xong rồi in màn hình
+import contextlib, io, shutil, subprocess
+if shutil.which("tmux"):
+    os.environ["TMUX_TMPDIR"] = str(TMP)  # tmux riêng của test, không đụng phiên thật
+    os.environ.pop("TMUX", None)
+    app = "read x; echo '• Working (esc to interrupt)'; sleep 2; printf '\\033[2J\\033[H'; echo \"xong: $x\"; sleep 30"
+    subprocess.run(["tmux", "new-session", "-d", "-s", "t", "-x", "100", "-y", "20", "sh", "-c", app], check=True)
+    try:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            team.tmux_send("t:0", "chào codex")
+            try:
+                team.tmux_send("t:0", "việc chồng")
+                raise AssertionError("gửi chồng khi đang chạy")
+            except SystemExit as e:
+                assert "đang chạy dở" in str(e.code)
+            team.tmux_send("t:0", wait=True, every=1)
+        assert "đã gửi" in out.getvalue() and "xong: chào codex" in out.getvalue(), out.getvalue()
+    finally:
+        subprocess.run(["tmux", "kill-server"])
+    print("ok tmux")

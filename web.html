@@ -56,7 +56,7 @@ body.offline .banner{display:block}
 .layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) var(--chatw);gap:14px;padding:14px}
 /* phòng điều hành */
 .left{display:grid;grid-template-rows:auto minmax(0,1fr);gap:14px;min-height:0;min-width:0}
-.room{position:relative;overflow:hidden;display:flex;flex-direction:column;min-height:0;max-height:52vh}
+.room{position:relative;overflow:hidden;display:flex;flex-direction:column;min-height:0;max-height:56vh}
 .room-top{position:relative;z-index:2;display:flex;align-items:center;gap:14px;padding:10px 16px 0;flex-wrap:wrap}
 .room-top>div:first-child{display:flex;align-items:baseline;gap:12px}
 .room-top h2{margin:0;font-size:15px;font-weight:650;letter-spacing:.2px}
@@ -76,7 +76,7 @@ body.offline .banner{display:block}
 .fx{position:absolute;inset:0;pointer-events:none;z-index:3}
 .empty-room{grid-column:1/-1;text-align:center;color:var(--muted);padding:60px 0}
 /* bàn làm việc */
-.desk{--accent:var(--cyan);--accent2:var(--blue);--glow:rgba(62,232,255,.5);position:relative;height:196px;border-radius:18px;cursor:pointer;text-align:center;padding:0;
+.desk{--accent:var(--cyan);--accent2:var(--blue);--glow:color-mix(in srgb,var(--accent) 50%,transparent);position:relative;height:202px;border-radius:18px;cursor:pointer;text-align:center;padding:0;
   border:1px solid var(--line);background:linear-gradient(180deg,rgba(24,36,68,.55),rgba(10,15,30,.25));transition:transform .2s,border-color .2s,box-shadow .2s}
 .desk:hover{transform:translateY(-3px);border-color:rgba(62,232,255,.45)}
 .desk.main{--accent:var(--violet);--accent2:var(--pink);--glow:rgba(160,107,255,.55);background:linear-gradient(180deg,rgba(54,34,96,.5),rgba(14,12,34,.3))}
@@ -91,7 +91,7 @@ body.offline .banner{display:block}
   text-shadow:0 0 8px var(--glow)}
 .qbadge{position:absolute;top:-8px;right:-6px;font-size:11px;font-family:var(--mono);background:var(--warn);color:#241a00;border-radius:99px;padding:1px 7px;font-weight:700;box-shadow:0 0 12px rgba(255,196,77,.6)}
 .qbadge:empty{display:none}
-.scene{position:absolute;left:0;right:0;top:36px;height:150px;transform:scale(.7);transform-origin:50% 0}
+.scene{position:absolute;left:0;right:0;top:36px;height:150px;transform:scale(.74);transform-origin:50% 0}
 .ring{position:absolute;left:50%;bottom:-38px;width:170px;height:170px;margin-left:-85px;border-radius:50%;opacity:.18;
   background:conic-gradient(from 0deg,transparent,var(--accent) 18%,transparent 36%,var(--accent2) 64%,transparent 82%);
   -webkit-mask:radial-gradient(circle,transparent 57%,#000 58%,#000 66%,transparent 67%);mask:radial-gradient(circle,transparent 57%,#000 58%,#000 66%,transparent 67%);
@@ -107,10 +107,10 @@ body.offline .banner{display:block}
   -webkit-mask:linear-gradient(90deg,#000 0 55%,transparent 56% 62%,#000 63% 78%,transparent 79%);mask:linear-gradient(90deg,#000 0 55%,transparent 56% 62%,#000 63% 78%,transparent 79%);animation:code 1.6s linear infinite}
 .busy .screen.r i{animation-duration:2.3s;-webkit-mask:linear-gradient(90deg,#000 0 30%,transparent 31% 38%,#000 39% 85%,transparent 86%);mask:linear-gradient(90deg,#000 0 30%,transparent 31% 38%,#000 39% 85%,transparent 86%)}
 @keyframes code{from{background-position:0 0}to{background-position:0 -48px}}
-.robo{position:absolute;left:50%;bottom:36px;width:74px;margin-left:-37px;transition:filter .4s}
+.robo{position:absolute;left:50%;bottom:32px;width:74px;margin-left:-37px}
 .busy .robo{animation:bob 1.6s ease-in-out infinite;animation-delay:var(--d,0s)}
 @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
-.antenna{width:3px;height:14px;margin:0 auto;background:linear-gradient(#a9b9dc,#7d8fb8);position:relative;border-radius:2px}
+.antenna{width:3px;height:10px;margin:0 auto;background:linear-gradient(#a9b9dc,#7d8fb8);position:relative;border-radius:2px}
 .antenna i{position:absolute;top:-8px;left:-4.5px;width:12px;height:12px;border-radius:50%;background:var(--accent);box-shadow:0 0 14px 2px var(--glow)}
 .busy .antenna i{animation:blinkA 1s steps(2) infinite}
 @keyframes blinkA{50%{opacity:.35;box-shadow:none}}
@@ -119,8 +119,9 @@ body.offline .banner{display:block}
 .eye{width:10px;height:10px;border-radius:50%;background:var(--accent);box-shadow:0 0 10px var(--accent);transition:all .4s}
 .busy .eye{animation:scan 2.4s ease-in-out infinite}
 @keyframes scan{0%,100%{transform:translateX(-3px)}50%{transform:translateX(3px)}}
-.torso{position:relative;width:56px;height:36px;margin:4px auto 0;border-radius:15px 15px 7px 7px;background:linear-gradient(180deg,#dfe7fb,#a9b9dd);display:grid;place-items:center}
-.badge{font-size:16px;line-height:1;padding:3px 5px;border-radius:9px;background:rgba(11,19,48,.9);box-shadow:0 0 10px -2px var(--glow)}
+.torso{position:relative;width:70px;height:48px;margin:4px auto 0;border-radius:18px 18px 9px 9px;background:linear-gradient(180deg,#dfe7fb,#a9b9dd);display:grid;place-items:center}
+.badge{width:42px;height:42px;display:grid;place-items:center;font-size:27px;line-height:1;border-radius:50%;background:radial-gradient(circle,#18264f 55%,#0b1330);
+  box-shadow:0 0 0 2px var(--accent),0 0 16px 2px var(--glow);position:relative;z-index:1}
 .arm{position:absolute;bottom:-10px;width:12px;height:28px;border-radius:7px;background:linear-gradient(#cfdaf3,#9fb0d6);transform-origin:50% 0}
 .arm.l{left:-3px;transform:rotate(24deg)} .arm.r{right:-3px;transform:rotate(-24deg)}
 .busy .arm.l{animation:typeL .32s ease-in-out infinite alternate} .busy .arm.r{animation:typeR .32s ease-in-out infinite alternate-reverse}
@@ -143,7 +144,7 @@ body.offline .banner{display:block}
 .idle .zzz span{animation:zzz 3.6s ease-in infinite}
 .zzz span:nth-child(1){font-size:14px} .zzz span:nth-child(2){font-size:18px;animation-delay:1.2s!important} .zzz span:nth-child(3){font-size:23px;animation-delay:2.4s!important}
 @keyframes zzz{0%{transform:translate(0,10px) scale(.6);opacity:0}25%{opacity:.95}100%{transform:translate(22px,-30px) scale(1.1);opacity:0}}
-.idle .robo{filter:saturate(.3) brightness(.72)}
+.idle .head,.idle .antenna,.idle .arm{filter:saturate(.3) brightness(.72)} .idle .torso{background:linear-gradient(180deg,#a2adc4,#76829d)} .idle .badge{box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 55%,#333)}
 .idle .head{transform:rotate(-10deg) translateY(4px)}
 .idle .eye{width:11px;height:2px;border-radius:2px;background:#7187b8;box-shadow:none}
 .idle .antenna i{background:#4d5d80;box-shadow:none}
@@ -246,6 +247,7 @@ body.offline .banner{display:block}
 .hint{font-size:12px;color:var(--muted);margin:6px 0 0}
 .log{font-family:var(--mono);font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:0;max-height:340px;overflow:auto;color:#bcd0f0}
 #tab-logs .log{flex:1;max-height:none;min-height:200px}
+.log .ts{color:var(--muted);font-size:.82em;opacity:.8}
 .files{display:flex;flex-direction:column;gap:2px}
 .file-row{display:flex;gap:10px;align-items:center;padding:7px 8px;border-radius:10px;text-decoration:none;color:inherit;font-size:13px}
 .file-row:hover{background:rgba(62,232,255,.08)} .file-row .file-ico{font-size:18px} .file-row .muted{font-size:11.5px;white-space:nowrap;font-family:var(--mono)}
@@ -253,6 +255,9 @@ details summary{cursor:pointer;font-family:var(--mono);font-size:11px;text-trans
 details[open] summary{margin-bottom:8px}
 .empty{color:var(--muted);text-align:center;padding:40px 16px}
 .plan{margin:0;padding-left:18px} .plan li{margin-bottom:4px;overflow-wrap:anywhere}
+.todo{list-style:none;margin:0;padding:0} .todo li{padding:5px 0 5px 18px;position:relative;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.todo li:last-child{border-bottom:0} .todo li::before{content:"";position:absolute;left:2px;top:12px;width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent)}
+.todo li.done{color:var(--muted);text-decoration:line-through} .todo li.done::before{background:var(--muted);box-shadow:none}
 /* hộp thoại */
 .modal{position:fixed;inset:0;background:rgba(2,4,10,.6);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:grid;place-items:center;z-index:50;padding:16px}
 .modal[hidden]{display:none}
@@ -324,7 +329,8 @@ fieldset{border:1px solid var(--line);border-radius:14px;padding:10px 14px 4px;m
     <div class="stage" id="stage"><div class="desks-wrap" id="wrap"><div class="desks" id="desks"></div><div class="fx" id="fx"></div></div></div>
   </section>
   <section class="info glass" id="info" aria-label="Thông tin">
-    <nav class="tabs" id="tabs"><button data-tab="overview">◎ Hệ thống</button><button data-tab="logs">≡ Nhật ký</button></nav>
+    <nav class="tabs" id="tabs"><button data-tab="viec">📋 Việc</button><button data-tab="overview">◎ Hệ thống</button><button data-tab="logs">≡ Nhật ký</button></nav>
+    <div id="tab-viec" class="tab"><div class="empty">Đang tải…</div></div>
     <div id="tab-overview" class="tab"><div class="empty">Đang tải…</div></div>
     <div id="tab-logs" class="tab">
       <div class="row2"><select id="log-name" class="inp grow"></select><button class="btn sm" id="log-refresh">↻</button></div>
@@ -336,7 +342,7 @@ fieldset{border:1px solid var(--line);border-radius:14px;padding:10px 14px 4px;m
     <div class="chat-head"><div><div class="eyebrow">Đồng bộ Telegram</div><h3>Trò chuyện với Trợ lý</h3></div><div id="typing" class="typing"></div></div>
     <div id="msgs" class="msgs" aria-live="polite"></div>
     <div class="quick" id="quick">
-      <button>📊 Trạng thái</button><button>📜 Tiến độ</button><button>⏹ Dừng việc</button><button>❓ Hướng dẫn</button>
+      <button>📊 Trạng thái</button><button>📜 Tiến độ</button><button>⏹ Dừng việc</button><button>☀️ Điểm tin</button><button>❓ Hướng dẫn</button>
     </div>
     <form class="composer" id="composer">
       <label class="icon-btn attach" title="Gửi file (≤ 50MB)" aria-label="Gửi file">📎<input type="file" id="file" hidden></label>
@@ -384,6 +390,8 @@ const fileUrl = p => "/api/file?path=" + encodeURIComponent(p);
 const setText = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const HUES = ["#3ee8ff", "#3ff2a0", "#ffc44d", "#ff5ec4", "#ff8a4c", "#5b9dff", "#b4f03f", "#2fd4c4", "#ff6b81"];  // mỗi agent 1 màu cố định theo tên
+const hue = n => HUES[[...n].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 7) % HUES.length];
 
 let first = true, gen = "", offset = -1, agents = [], selected = null, sys = null, lastDay = "", authed = true, tgOk = false;
 const byMid = new Map(), desks = new Map();
@@ -460,14 +468,14 @@ function fillMsg(el, e) {
 function addEntry(e) {
   if (e.kind === "edit" || e.kind === "markup") {
     const el = e.mid != null && byMid.get(e.mid);
-    if (el) { if (e.kind === "edit") fillMsg(el, e); else el.querySelector(".kb")?.remove(); return; }
+    if (el) { el._e = e.kind === "edit" ? e : {...el._e, buttons: e.buttons}; fillMsg(el, el._e); return; }
     if (e.kind === "markup") return;
   }
   const day = new Date(e.t * 1000).toLocaleDateString("vi-VN", {weekday: "long", day: "numeric", month: "numeric", year: "numeric"});
   if (day !== lastDay) { lastDay = day; const d = document.createElement("div"); d.className = "day"; d.innerHTML = `<span>${esc(day)}</span>`; msgsEl.append(d); }
   const mine = e.kind === "user" || e.user;
   const el = document.createElement("div"); el.className = "msg " + (mine ? "mine" : "bot");
-  fillMsg(el, e);
+  fillMsg(el, e); el._e = e;
   if (e.mid != null && !mine) byMid.set(e.mid, el);
   msgsEl.append(el);
 }
@@ -510,7 +518,7 @@ function fx(e) {
   if (e.kind === "user") return packet(edgePoint(), deskPoint(main));
   if (e.kind === "file") return packet(deskPoint(main), edgePoint(), "out");
   if (e.kind !== "bot" || !h) return;
-  if (e.buttons?.length && !e.buttons.flat().some(b => b.callback_data === "ok")) return;  // menu, thẻ agent
+  if (e.buttons?.length && !e.buttons.flat().some(b => /^(ok|do:)/.test(b.callback_data))) return;  // menu, thẻ agent
   const names = [...h.split("\n")[0].matchAll(/<b>([^<]+)<\/b>/g)].map(m => unesc(m[1]));
   if (h.startsWith("📨") && names.length >= 2) packet(deskPoint(names[0]), deskPoint(names[1]));
   else if ((h.startsWith("✅") || h.startsWith("⚠️")) && names[0]) packet(deskPoint(names[0]), deskPoint(main), "ok");
@@ -532,7 +540,7 @@ async function poll() {
     if (stick && s.chat.length) msgsEl.scrollTop = msgsEl.scrollHeight;
     offset = s.offset; gen = s.gen;
     document.body.classList.remove("offline");
-    if (first) { first = false; showTab("overview"); const m = location.hash.match(/^#agent=(.+)/); if (m) selectAgent(decodeURIComponent(m[1])); }
+    if (first) { first = false; showTab("viec"); const m = location.hash.match(/^#agent=(.+)/); if (m) selectAgent(decodeURIComponent(m[1])); }
   } catch (e) {
     if (e.message !== "auth") document.body.classList.add("offline");
   }
@@ -542,6 +550,7 @@ async function poll() {
 function deskEl(a) {
   const el = document.createElement("button");
   el.className = "desk"; el.style.setProperty("--d", (-Math.random() * 1.6).toFixed(2) + "s");
+  if (a.name !== "main") el.style.setProperty("--accent", hue(a.name));
   el.innerHTML = `<div class="holo"></div><span class="qbadge"></span>
     <div class="scene"><div class="ring"></div><div class="screen l"><i></i></div><div class="screen r"><i></i></div>
       <div class="robo"><div class="antenna"><i></i></div><div class="head"><div class="visor"><i class="eye"></i><i class="eye"></i></div></div>
@@ -610,13 +619,26 @@ function showTab(t) {
 }
 function refreshTab() {
   if (!infoVisible()) return;
-  if (tab === "overview") loadOverview(); else if (tab === "logs") loadLogs();
+  if (tab === "overview") loadOverview(); else if (tab === "logs") loadLogs(); else if (tab === "viec") loadViec();
 }
 function showPane(p) {
   document.body.dataset.pane = p;
   $$("#mnav button").forEach(b => b.classList.toggle("on", b.dataset.pane === p));
 }
 
+async function loadViec() {  // sổ việc trợ lý tự ghi (assistant/VIEC.md)
+  let d; try { d = await api("/api/viec"); } catch (e) { return; }
+  const secs = [];
+  for (const line of d.text.replace(/<!--[\s\S]*?-->/g, "").split("\n")) {
+    const t = line.trim();
+    if (t.startsWith("## ")) secs.push({title: t.slice(3), items: []});
+    else if (t.startsWith("- ") && secs.length) secs.at(-1).items.push({done: /^- \[x\]/i.test(t), text: t.replace(/^- (\[[ xX]\] )?/, "")});
+  }
+  const html = secs.filter(s => s.items.length).map(s => `<section class="card"><h4>${esc(s.title)}</h4><ul class="todo">${
+    s.items.map(i => `<li class="${i.done ? "done" : ""}">${esc(i.text)}</li>`).join("")}</ul></section>`).join("");
+  const el = $("#tab-viec"), out = html || `<div class="empty">Sổ việc trống. Trợ lý tự ghi việc đang làm, việc chờ bạn quyết, lịch hẹn vào đây; mỗi sáng nó điểm tin, mỗi tối tổng kết.</div>`;
+  if (el._last !== out) { el.innerHTML = out; el._last = out; }
+}
 async function loadOverview() {
   try { sys = await api("/api/system"); } catch (e) { return; }
   const rows = agents.map(a => `<tr><td>${esc(a.icon)} ${esc(a.label)}</td><td>${fmtTok(a.tok || 0)}</td><td>${a.usd ? "$" + a.usd.toFixed(2) : "–"}</td></tr>`).join("");
@@ -710,7 +732,7 @@ async function loadAgentDetail() {
   let d; try { d = await api("/api/agent?name=" + encodeURIComponent(selected)); } catch (e) { return; }
   const pr = $("#ad-progress"); if (!pr) return;
   const stick = pr.scrollHeight - pr.scrollTop - pr.clientHeight < 40;
-  pr.textContent = d.progress; if (stick) pr.scrollTop = pr.scrollHeight;
+  logInto(pr, d.progress); if (stick) pr.scrollTop = pr.scrollHeight;
   $("#ad-brief").innerHTML = d.brief ? `<p class="hint"><b>Việc gần nhất:</b> ${esc(d.brief.slice(0, 400))}</p>` : "";
   $("#ad-notes").textContent = d.notes || "(trống)";
   $("#ad-nfiles").textContent = d.files.length ? `(${d.files.length})` : "";
@@ -723,10 +745,13 @@ async function selectAgent(name) {
   if (!sys) { try { sys = await api("/api/system"); } catch (e) {} }
   $("#drawer").classList.add("open"); buildAgentPanel();
 }
+function logInto(el, t) {  // mốc giờ [..] nhỏ, mờ
+  el.innerHTML = esc(t).replace(/^\[[\d\/: ]+\]/gm, m => `<span class="ts">${m}</span>`);
+}
 async function loadLogs() {
   try { const d = await api("/api/log?name=" + encodeURIComponent($("#log-name").value || "gateway"));
     const el = $("#log-text"), stick = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
-    el.textContent = d.text; if (stick) el.scrollTop = el.scrollHeight;
+    logInto(el, d.text); if (stick) el.scrollTop = el.scrollHeight;
   } catch (e) {}
 }
 
@@ -852,7 +877,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) refr
 setInterval(() => {  // tổng quan chạy git log nên chỉ tải khi mở thẻ
   if (!authed || document.hidden) return;
   if (drawerOpen()) loadAgentDetail();
-  if (tab === "logs" && infoVisible()) loadLogs();
+  if ((tab === "logs" || tab === "viec") && infoVisible()) refreshTab();
 }, 4000);
 setInterval(() => setText($("#clock"), new Date().toLocaleTimeString("vi-VN", {hour12: false})), 1000);
 

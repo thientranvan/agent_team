@@ -55,6 +55,12 @@ Mặc định chỉ mở được trên chính máy đó. Muốn mở từ đi�
 | `uploads/` | file người dùng gửi qua chat |
 | `state/`, `logs/` | trạng thái và nhật ký (không sửa tay) |
 
+**Trợ lý chủ động:** như một thư ký riêng, trợ lý tự:
+- ☀️ **Điểm tin sáng** (`BRIEF_AT`, mặc định 7:30): việc đến hạn, việc treo, việc chờ bạn quyết, tin tức liên quan trực tiếp đến bạn (theo "Mối quan tâm" nó tự học trong `assistant/NOTES.md`), kèm đề xuất có nút ✅ duyệt từng cái. Nhắn `/tin` để điểm tin ngay.
+- 🌙 **Tổng kết** (`RECAP_AT`, mặc định 21:00; Chủ nhật tổng kết tuần kèm chi phí và đề xuất cải tiến).
+- ⏰ **Nhắc việc đúng hẹn** theo sổ việc `assistant/VIEC.md` (trợ lý tự ghi; xem trên web, thẻ 📋 Việc). Giờ im lặng `QUIET` (mặc định 22-8) thì hoãn nhắc.
+- Tự tra cứu, kiểm tra; việc ghi/sửa/xóa dữ liệu thật thì chỉ đề xuất, chờ bạn bấm.
+
 **Tự cập nhật:** mỗi giờ gateway kiểm tra git. Có bản mới thì cập nhật (chỉ fast-forward), chạy `test_team.py`, hỏng thì giữ bản cũ, rồi báo trong chat. Gateway tự nạp code mới, không cần khởi động lại. Tắt: `UPDATE_HOURS=0` trong `.env`. Đừng sửa file lõi tại máy, sửa riêng sẽ chặn bản cập nhật.
 
 **Tự cải tiến:** trợ lý ghi kinh nghiệm vào `assistant/NOTES.md`, sổ tay từng agent và `kb/` (các file này không nằm trong git). Cải tiến lõi thì trợ lý đề xuất để bạn đưa lên git.
