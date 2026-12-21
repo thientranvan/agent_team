@@ -155,7 +155,7 @@ body.offline .banner{display:block}
 .pmeta{font-family:var(--mono);font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pstate{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-family:var(--mono);color:var(--muted)}
 .busy .pstate{color:var(--accent)}
-.packet,.bolt,.spark{--c:var(--cyan)} .packet.ok,.bolt.ok,.spark.ok{--c:var(--ok)} .packet.out,.bolt.out{--c:var(--violet)}
+.packet,.bolt,.spark,.shock{--c:var(--cyan)} .packet.ok,.bolt.ok,.spark.ok,.shock.ok{--c:var(--ok)} .packet.out,.bolt.out,.shock.out{--c:var(--violet)}
 .packet{position:absolute;left:0;top:0;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:#f2feff;
   box-shadow:0 0 9px 3px var(--c),0 0 30px 9px color-mix(in srgb,var(--c) 50%,transparent)}
 .zaps{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
@@ -163,7 +163,20 @@ body.offline .banner{display:block}
 .bolt.core{stroke:#fff;stroke-width:1.3;filter:none} .bolt.thin{stroke-width:1.4}
 .spark{fill:#fff;filter:drop-shadow(0 0 6px var(--c)) drop-shadow(0 0 18px var(--c))}
 .desk.zap{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 0 40px -2px var(--glow)}
-.desk.zap .robo{filter:drop-shadow(0 0 9px var(--accent))}
+.desk.zap .robo{filter:drop-shadow(0 0 9px var(--accent));animation:jolt .09s steps(2) infinite}
+.desk.zap .eye{width:10px;height:10px;border-radius:50%;background:#fff;box-shadow:0 0 12px 2px #fff}
+@keyframes jolt{from{transform:translate(-1.5px,1px) rotate(-2deg)}to{transform:translate(1.5px,-1px) rotate(2deg)}}
+.shock{position:absolute;left:0;top:0;width:60px;height:60px;margin:-30px 0 0 -30px;border-radius:50%;border:2px solid var(--c);box-shadow:0 0 20px var(--c),inset 0 0 14px var(--c)}
+.desk.boot::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(180deg,transparent,color-mix(in srgb,var(--accent) 60%,transparent) 50%,transparent) 0 0/100% 34% no-repeat;animation:boot .8s ease-out both}
+@keyframes boot{from{background-position:0 -50%;opacity:1}to{background-position:0 150%;opacity:0}}
+/* khung HUD: bốn góc ngắm ôm theo góc bo của bảng */
+.room::before,.chat::before,.info::before{content:"";position:absolute;inset:0;border-radius:inherit;border:2px solid var(--cyan);pointer-events:none;z-index:4;opacity:.6;
+  filter:drop-shadow(0 0 5px var(--cyan));--m:linear-gradient(#000 0 0);
+  -webkit-mask:var(--m) 0 0,var(--m) 100% 0,var(--m) 0 100%,var(--m) 100% 100%;mask:var(--m) 0 0,var(--m) 100% 0,var(--m) 0 100%,var(--m) 100% 100%;
+  -webkit-mask-size:28px 28px;mask-size:28px 28px;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
+.info{position:relative}
+.net{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;opacity:.45}
 /* trò chuyện */
 .chat{display:flex;flex-direction:column;min-height:0;position:relative;overflow:hidden}
 .chat-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px 10px;border-bottom:1px solid var(--line)}
@@ -177,6 +190,8 @@ body.offline .banner{display:block}
 .msg{display:flex;flex-direction:column;max-width:88%;align-self:flex-start;animation:msgIn .3s ease-out}
 .msg.mine{align-self:flex-end}
 @keyframes msgIn{from{opacity:0;transform:translateY(6px)}}
+.msg.hit .bubble{animation:hit .9s ease-out}
+@keyframes hit{from{box-shadow:0 0 0 2px var(--violet),0 0 36px 6px rgba(160,107,255,.8)}}
 .bubble{background:rgba(24,35,64,.78);border:1px solid var(--line);border-radius:16px 16px 16px 5px;padding:8px 12px 6px;min-width:0;box-shadow:0 8px 24px -16px rgba(0,0,0,.8)}
 .mine .bubble{background:linear-gradient(135deg,#2a6df0,#6a4dff);border-color:transparent;border-radius:16px 16px 5px 16px;box-shadow:0 10px 30px -14px rgba(106,77,255,.7)}
 .body{white-space:pre-wrap;overflow-wrap:anywhere}
@@ -317,6 +332,7 @@ fieldset{border:1px solid var(--line);border-radius:14px;padding:10px 14px 4px;m
     <span class="chip" id="chip-tok" title="Tổng token và chi phí đã dùng">…</span>
   </div>
   <div class="actions">
+    <button class="btn sm" id="btn-sound" title="Âm thanh hiệu ứng">🔊</button>
     <button class="btn sm" id="btn-settings" title="Thiết lập">⚙ <span class="lbl">Thiết lập</span></button>
     <button class="btn sm danger" id="btn-quit" title="Tắt hệ thống">⏻ <span class="lbl">Thoát</span></button>
   </div>
@@ -325,7 +341,7 @@ fieldset{border:1px solid var(--line);border-radius:14px;padding:10px 14px 4px;m
 <main class="layout">
  <div class="left">
   <section class="room glass">
-    <div class="stars"></div><div class="floor"></div>
+    <div class="stars"></div><canvas class="net" id="net" aria-hidden="true"></canvas><div class="floor"></div>
     <div class="room-top">
       <div><div class="eyebrow">Phòng điều hành</div><h2 id="room-title">…</h2></div>
       <div class="legend"><span><i class="dot busy"></i>Đang làm</span><span><i class="dot idle"></i>Đang ngủ</span><span class="clock" id="clock">--:--:--</span></div>
@@ -401,6 +417,7 @@ const hue = n => HUES[[...n].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0,
 
 let first = true, gen = "", offset = -1, agents = [], selected = null, sys = null, lastDay = "", authed = true, tgOk = false;
 const byMid = new Map(), desks = new Map();
+const asleep = new Map();  // agent vừa bận nhưng bàn còn giữ vẻ ngủ: tên → mốc (ms) được sáng lên
 const msgsEl = $("#msgs"), input = $("#input");
 
 function toast(text, err) {
@@ -449,7 +466,7 @@ function fillMsg(el, e) {
   const b = document.createElement("div"); b.className = "bubble";
   if (e.kind === "file" && e.path) {
     const name = e.path.split("/").pop(), a = document.createElement("a");
-    a.className = "file"; a.href = fileUrl(e.path); a.target = "_blank"; a.rel = "noopener";
+    a.className = "file"; a.href = fileUrl(e.copy || e.path); a.target = "_blank"; a.rel = "noopener";
     a.innerHTML = `<span class="file-ico">${fileIcon(name)}</span><span class="file-name">${esc(name)}</span>`;
     b.append(a);
   }
@@ -493,6 +510,38 @@ async function press(data, mid, row) {
 }
 const nearBottom = () => msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 140;
 
+/* ---- âm thanh hiệu ứng: tổng hợp bằng Web Audio, không tải file. Trình duyệt chỉ cho phát sau lần bấm/gõ đầu tiên trên trang ---- */
+let actx = null, master = null, noise = null, muted = false;
+try { muted = localStorage.getItem("mute") === "1"; } catch (e) {}
+["pointerdown", "keydown"].forEach(ev => addEventListener(ev, () => {
+  try {
+    if (!actx) { actx = new (window.AudioContext || window.webkitAudioContext)(); master = actx.createGain(); master.gain.value = .5; master.connect(actx.destination); }
+    if (actx.state === "suspended") actx.resume();
+  } catch (e) {}
+}, {passive: true}));
+const audio = () => !muted && actx && actx.state === "running" && !document.hidden ? actx : null;
+function tone(f1, f2, dur, type, vol, wait) {  // một nốt trượt tần số f1 → f2
+  const c = audio();
+  if (!c) return;
+  const t = c.currentTime + (wait || 0), o = c.createOscillator(), g = c.createGain();
+  o.type = type; o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .012); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  o.connect(g).connect(master); o.start(t); o.stop(t + dur + .03);
+}
+function zap() {  // tiếng tia điện: một tiếng xẹt ngắn 0,15 giây lúc tia bắt đầu, không kéo dài theo tia
+  const c = audio();
+  if (!c) return;
+  if (!noise) { noise = c.createBuffer(1, c.sampleRate, c.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const t = c.currentTime, src = c.createBufferSource(), bp = c.createBiquadFilter(), g = c.createGain();
+  src.buffer = noise; bp.type = "bandpass"; bp.frequency.value = 3200; bp.Q.value = 1.2;
+  g.gain.setValueAtTime(.14, t); g.gain.exponentialRampToValueAtTime(.0001, t + .15);
+  src.connect(bp).connect(g).connect(master); src.start(t); src.stop(t + .17);
+}
+const soundBtn = $("#btn-sound");
+const showSound = () => { soundBtn.textContent = muted ? "🔇" : "🔊"; soundBtn.setAttribute("aria-label", muted ? "Bật âm thanh hiệu ứng" : "Tắt âm thanh hiệu ứng"); };
+soundBtn.onclick = () => { muted = !muted; try { localStorage.setItem("mute", muted ? "1" : "0"); } catch (e) {} showSound(); tone(660, 990, .12, "triangle", .1); };
+showSound();
+
 /* ---- hiệu ứng theo đúng tin nhắn thật: dòng hạt dữ liệu (tin càng dài càng nhiều hạt) + tia điện giật giữa hai agent tới khi hạt cuối tới nơi ---- */
 function deskOf(label) {
   const a = agents.find(x => x.label === label), el = a && desks.get(a.name);
@@ -528,6 +577,7 @@ function lightning(from, to, cls, ms) {  // sét đánh lại mỗi 70 ms: tia c
   const mk = (c, tag) => { const p = document.createElementNS("http://www.w3.org/2000/svg", tag || "path"); p.setAttribute("class", c); $("#zaps").append(p); return p; };
   const glow = mk("bolt " + cls), core = mk("bolt core"), twin = mk("bolt thin " + cls), fork = mk("bolt thin " + cls);
   const ends = [from, to].map(q => { const c = mk("spark " + cls, "circle"); c.setAttribute("cx", q[0]); c.setAttribute("cy", q[1]); return c; });
+  zap();
   const strike = () => {
     const pts = jag(from, to), on = Math.random() > .2, q = pts[3 + Math.floor(Math.random() * 9)];  // thỉnh thoảng tắt hẳn 1 nhịp: giật giật
     glow.setAttribute("d", pathOf(pts)); core.setAttribute("d", pathOf(pts)); twin.setAttribute("d", pathOf(jag(from, to)));
@@ -556,14 +606,28 @@ function stream(from, to, cls, size, zap) {  // size: số ký tự của tin �
       {transform: `translate(${to[0]}px,${to[1]}px) scale(${2.4 * k})`, opacity: 0}],
       {duration: dur, delay: i * gap, fill: "backwards", easing: "cubic-bezier(.45,0,.35,1)"}).onfinish = () => p.remove();
   }
-  if (zap) lightning(from, to, cls || "", total);
+  if (zap) lightning(from, to, cls || "", total); else tone(260, 1100, .28, "sine", .05);
+  setTimeout(() => burst(to, cls, zap), total - 120);
   return total;
+}
+function burst(at, cls, quiet) {  // hạt cuối tới nơi: hai vòng sóng nổ ra
+  for (let i = 0; i < 2; i++) {
+    const r = document.createElement("i"); r.className = "shock" + (cls ? " " + cls : ""); $("#fx").append(r);
+    r.animate([{transform: `translate(${at[0]}px,${at[1]}px) scale(.15)`, opacity: .95}, {transform: `translate(${at[0]}px,${at[1]}px) scale(${i ? 2.4 : 1.5})`, opacity: 0}],
+      {duration: 520 + i * 180, delay: i * 90, fill: "backwards", easing: "ease-out"}).onfinish = () => r.remove();
+  }
+  if (!quiet) tone(1250, 1900, .08, "sine", .1);
 }
 function link(a, b, cls, size) {  // agent ↔ agent: hai bàn sáng lên, tia điện nối nhau suốt lúc truyền
   const ms = stream(deskPoint(a), deskPoint(b), cls, size, true), els = [deskOf(a), deskOf(b)];
   if (!ms) return;
+  wakeAfter(b, ms);
   els.forEach(el => { el.dataset.zap = +(el.dataset.zap || 0) + 1; el.classList.add("zap"); });
   setTimeout(() => { els.forEach(el => { if (!(el.dataset.zap = el.dataset.zap - 1)) el.classList.remove("zap"); }); ping(b); }, ms);
+}
+function wakeAfter(label, ms) {  // bàn đích đang được giữ vẻ ngủ thì ngủ tiếp tới khi hạt cuối tới nơi
+  const a = agents.find(x => x.label === label);
+  if (a && ms && asleep.get(a.name) > Date.now()) { asleep.set(a.name, Date.now() + ms); setTimeout(renderRoom, ms + 20); }
 }
 function ping(label) {
   const a = agents.find(x => x.label === label), el = a && desks.get(a.name);
@@ -573,17 +637,65 @@ const SYS = ["⚙️", "📜", "👤", "🖥", "Không có agent"];  // tin hệ
 function fx(e, el) {  // el: bong bóng của tin này trong khung trò chuyện
   const main = agents.find(a => a.name === "main")?.label || "Trợ lý", h = e.html || "";
   const size = h.replace(/<[^>]+>/g, "").length;
-  if (e.kind === "user") return stream(msgPoint(el), deskPoint(main), "", size);
-  if (e.kind === "file") return stream(deskPoint(main), msgPoint(el), "out", 1200);
+  const toMsg = (from, sz) => {  // bay tới bong bóng tin, tới nơi thì bong bóng loé sáng
+    const ms = stream(from, msgPoint(el), "out", sz);
+    if (ms && el) setTimeout(() => { el.classList.add("hit"); setTimeout(() => el.classList.remove("hit"), 900); }, ms - 120);
+  };
+  if (e.kind === "user") return wakeAfter(main, stream(msgPoint(el), deskPoint(main), "", size));
+  if (e.kind === "file") return toMsg(deskPoint(main), 1200);
   if (e.kind !== "bot" || !h) return;
   if (e.buttons?.length && !e.buttons.flat().some(b => /^(ok|do:)/.test(b.callback_data))) return;  // menu, thẻ agent
   const names = [...h.split("\n")[0].matchAll(/<b>([^<]+)<\/b>/g)].map(m => unesc(m[1]));
   if (h.startsWith("📨") && names.length >= 2) link(names[0], names[1], "", size);
   else if ((h.startsWith("✅") || h.startsWith("⚠️")) && names[0]) link(names[0], main, "ok", size);
   else if ((h.startsWith("⏳") || h.startsWith("🆕")) && names[0]) ping(names[0]);
-  else if (h.startsWith("💬") && names[0]) stream(deskPoint(names[0]), msgPoint(el), "out", size);
-  else if (!SYS.some(p => h.startsWith(p))) stream(deskPoint(main), msgPoint(el), "out", size);
+  else if (h.startsWith("💬") && names[0]) toMsg(deskPoint(names[0]), size);
+  else if (!SYS.some(p => h.startsWith(p))) toMsg(deskPoint(main), size);
 }
+
+/* ---- nền mạng nơ-ron trong phòng điều hành: nút trôi chậm, nối các nút gần nhau, xung chạy theo dây rồi lan tiếp sang nút kề.
+   Càng nhiều agent đang làm thì xung càng dày. ~30 khung/giây; tab ẩn, phòng ẩn hoặc máy đặt giảm chuyển động thì nghỉ ---- */
+const net = $("#net"), nctx = net.getContext("2d");
+let nodes = [], pulses = [], netT = 0;
+function netSize() {
+  const r = net.getBoundingClientRect(), k = devicePixelRatio || 1;
+  net.width = r.width * k; net.height = r.height * k; nctx.setTransform(k, 0, 0, k, 0, 0);
+  const n = Math.max(14, Math.min(64, Math.round(r.width * r.height / 6000)));
+  nodes = Array.from({length: n}, () => ({x: Math.random() * r.width, y: Math.random() * r.height, vx: (Math.random() - .5) * .32, vy: (Math.random() - .5) * .32, hot: 0}));
+  pulses = [];
+}
+function netFrame(t) {
+  requestAnimationFrame(netFrame);
+  if (t - netT < 33 || document.hidden || calm.matches || !net.offsetParent) return;
+  netT = t;
+  const w = net.clientWidth, h = net.clientHeight, D = 150, links = [], born = [];
+  const dot = (x, y, r, c) => { nctx.fillStyle = c; nctx.beginPath(); nctx.arc(x, y, r, 0, 7); nctx.fill(); };
+  nctx.clearRect(0, 0, w, h); nctx.lineWidth = 1.1;
+  for (const p of nodes) { p.x += p.vx; p.y += p.vy; if (p.x < 0 || p.x > w) p.vx *= -1; if (p.y < 0 || p.y > h) p.vy *= -1; p.hot *= .94; }
+  for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
+    const a = nodes[i], b = nodes[j], d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (d >= D) continue;
+    links.push([a, b]);
+    nctx.strokeStyle = `rgba(96,170,255,${(1 - d / D) * (.55 + .45 * Math.max(a.hot, b.hot))})`;
+    nctx.beginPath(); nctx.moveTo(a.x, a.y); nctx.lineTo(b.x, b.y); nctx.stroke();
+  }
+  const busy = agents.filter(a => a.busy).length, cap = 3 + busy * 4;
+  if (links.length && pulses.length < cap && Math.random() < .05 + busy * .05) {
+    const l = links[Math.floor(Math.random() * links.length)], f = Math.random() < .5;
+    pulses.push({a: l[+f], b: l[+!f], k: 0});
+  }
+  pulses = pulses.filter(p => {
+    p.k += .04;
+    if (p.k < 1) { const x = p.a.x + (p.b.x - p.a.x) * p.k, y = p.a.y + (p.b.y - p.a.y) * p.k; dot(x, y, 6, "rgba(62,232,255,.22)"); dot(x, y, 2, "rgba(214,250,255,.95)"); return true; }
+    p.b.hot = 1;  // tới nơi: nút sáng lên, 60% lan tiếp sang một nút kề khác
+    const next = links.filter(l => (l[0] === p.b || l[1] === p.b) && l[0] !== p.a && l[1] !== p.a);
+    if (next.length && Math.random() < .6 && pulses.length + born.length < cap) { const l = next[Math.floor(Math.random() * next.length)]; born.push({a: p.b, b: l[0] === p.b ? l[1] : l[0], k: 0}); }
+    return false;
+  }).concat(born);
+  for (const p of nodes) { dot(p.x, p.y, 6 + p.hot * 8, `rgba(${p.hot > .05 ? "160,107,255" : "62,232,255"},${.1 + p.hot * .3})`); dot(p.x, p.y, 2 + p.hot * 1.8, `rgba(${Math.round(120 + 110 * p.hot)},${Math.round(200 + 50 * p.hot)},255,${.75 + .25 * p.hot})`); }
+}
+new ResizeObserver(netSize).observe(net);
+requestAnimationFrame(netFrame);
 
 /* ---- vòng cập nhật ---- */
 async function poll() {
@@ -627,20 +739,30 @@ function renderRoom() {
   const seen = new Set();
   agents.forEach((a, i) => {
     let el = desks.get(a.name);
+    const isNew = !el;
     if (!el) { el = deskEl(a); el.dataset.name = a.name; desks.set(a.name, el); }
     if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
     seen.add(a.name);
-    el.classList.toggle("busy", a.busy); el.classList.toggle("idle", !a.busy);
+    // vừa được giao việc: ngủ thêm 1,3 giây chờ tin 📨 về; có dòng hạt bay tới thì wakeAfter() giữ tiếp, hạt cuối tới nơi mới sáng
+    // ponytail: Telegram chậm quá 1 giây thì tin 📨 về trễ hơn mốc này, bàn sáng trước tia điện; khi đó ghi nhật ký chat trước enqueue trong `team send`
+    if (!a.busy) asleep.delete(a.name);
+    else if (!isNew && !el.classList.contains("busy") && !asleep.has(a.name)) { asleep.set(a.name, Date.now() + 1300); setTimeout(renderRoom, 1320); }
+    const on = a.busy && !(asleep.get(a.name) > Date.now());
+    if (on && !isNew && !el.classList.contains("busy")) {  // thức dậy: vệt quét khởi động + hai nốt lên
+      el.classList.remove("boot"); void el.offsetWidth; el.classList.add("boot"); setTimeout(() => el.classList.remove("boot"), 900);
+      tone(220, 660, .22, "triangle", .08); tone(660, 990, .18, "triangle", .07, .2);
+    }
+    el.classList.toggle("busy", on); el.classList.toggle("idle", !on);
     el.classList.toggle("main", a.name === "main"); el.classList.toggle("sel", a.name === selected && drawerOpen());
     setText($(".badge", el), a.icon);
     setText($(".pname", el), a.label);
     setText($(".pmeta", el), `${a.cli} · ${short(a.model)} · ${a.effort}`);
-    setText($(".holo", el), a.busy ? `⚡ ${a.task || "đang làm"}` : a.name === "main" ? "chờ lệnh của bạn" : "đang nghỉ");
-    setText($(".pstate span", el), a.busy ? `đang làm · ${a.mins} phút` : a.last ? `ngủ · ${ago(a.last)}` : "đang ngủ");
-    $(".pstate .dot", el).className = "dot " + (a.busy ? "busy" : "idle");
+    setText($(".holo", el), on ? `⚡ ${a.task || "đang làm"}` : a.name === "main" ? "chờ lệnh của bạn" : "đang nghỉ");
+    setText($(".pstate span", el), on ? `đang làm · ${a.mins} phút` : a.last ? `ngủ · ${ago(a.last)}` : "đang ngủ");
+    $(".pstate .dot", el).className = "dot " + (on ? "busy" : "idle");
     setText($(".qbadge", el), a.queued ? `📨 ${a.queued}` : "");
-    const lbl = `${a.label}: ${a.busy ? `đang làm ${a.mins} phút, ${a.task}` : "đang ngủ"}`;
-    if (el.getAttribute("aria-label") !== lbl) { el.setAttribute("aria-label", lbl); el.title = a.busy ? a.task : a.role; }
+    const lbl = `${a.label}: ${on ? `đang làm ${a.mins} phút, ${a.task}` : "đang ngủ"}`;
+    if (el.getAttribute("aria-label") !== lbl) { el.setAttribute("aria-label", lbl); el.title = on ? a.task : a.role; }
   });
   for (const [n, el] of desks) if (!seen.has(n)) { el.remove(); desks.delete(n); }
   const busy = agents.filter(a => a.busy);

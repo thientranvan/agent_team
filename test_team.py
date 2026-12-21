@@ -179,9 +179,25 @@ code, st, _ = call("/api/state?since=-1", cookie=ck)
 assert code == 200 and [e["kind"] for e in st["chat"]] == ["user"] and st["agents"][0]["name"] == "main", st
 assert call(f"/api/state?since={st['offset']}&gen={st['gen']}", cookie=ck)[1]["chat"] == []
 assert call("/api/file?path=/etc/passwd", cookie=ck)[0] == 403
+if os.geteuid():  # file được phép xem nhưng hệ điều hành chặn đọc: báo cách sửa, không phải lỗi 500
+    team.UPLOADS.mkdir(parents=True, exist_ok=True)
+    locked = team.UPLOADS / "khoa.txt"; locked.write_text("x"); locked.chmod(0)
+    code, body, _ = call(f"/api/file?path={locked}", cookie=ck)
+    assert code == 403 and "gửi lại" in body["error"], (code, body)
 team.say("tin bot", [[team.btn("✅", "ok")]])
 new = call(f"/api/state?since={st['offset']}&gen={st['gen']}", cookie=ck)[1]["chat"]
 assert new[0]["kind"] == "bot" and new[0]["mid"] == 7 and new[0]["buttons"][0][0]["callback_data"] == "ok", new
+# file gửi từ ngoài thư mục tool: chép một bản vào uploads/sent, web xem bản chép (gateway chạy nền không đọc được Drive)
+(TMP / "ngoai").mkdir(); (TMP / "ngoai" / "bc.txt").write_text("nội dung"); (team.UPLOADS / "trong.txt").write_text("y")
+with contextlib.redirect_stdout(io.StringIO()):
+    team.send_file(str(TMP / "ngoai" / "bc.txt")); team.send_file(str(team.UPLOADS / "trong.txt"))
+f1, f2 = [e for e in call("/api/state?since=-1", cookie=ck)[1]["chat"] if e["kind"] == "file"]
+assert Path(f1["copy"]).resolve().parent.parent == (team.UPLOADS / "sent").resolve() and Path(f1["copy"]).name == "bc.txt", f1
+assert f1["path"].endswith("ngoai/bc.txt") and f2["copy"] is None, (f1, f2)
+req = urllib.request.Request(base + "/api/file?path=" + urllib.parse.quote(f1["copy"]), headers={"Cookie": ck})
+assert urllib.request.urlopen(req).read().decode() == "nội dung"
+old = team.UPLOADS / "sent" / "cu"; old.mkdir(); os.utime(old, (0, 0))
+assert team.web_copy(TMP / "ngoai" / "bc.txt") and not old.exists()  # bản chép quá 30 ngày tự dọn
 srv.shutdown()
 print("ok web")
 
