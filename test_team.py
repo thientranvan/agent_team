@@ -10,7 +10,9 @@ TMP = Path(tempfile.mkdtemp())  # test không bao giờ đụng state/ thật, k
 team.STATE, team.LOGS, team.AGENTS, team.KB, team.UPLOADS = (TMP / d for d in ("state", "logs", "agents", "kb", "uploads"))
 team.QUEUE, team.REG, team.PLAN = team.STATE / "queue", team.STATE / "registry.json", team.STATE / "plan.json"
 team.CHATLOG = team.STATE / "chat.jsonl"
-team.TOKEN = team.CHAT_ID = ""
+team.TOKEN = team.CHAT_ID = team.WEB_USER = team.PORTAL = team.PORTAL_CODE = ""  # bỏ cấu hình thật của máy
+m1, m2 = team.tg("sendMessage", {})["message_id"], team.tg("sendMessage", {})["message_id"]
+assert m1 < m2, (m1, m2)  # chưa có bot: không gọi Telegram, id tin tự đánh tăng dần
 
 r, s = "", None
 for line in ['{"type":"thread.started","thread_id":"T1"}', '{"type":"turn.started"}',
@@ -293,6 +295,17 @@ with urllib.request.urlopen(urllib.request.Request(base + "/api/export", headers
     assert r.headers["Content-Type"] == "application/gzip" and "data/state/chat.jsonl" in t.getnames(), t.getnames()
     assert os.geteuid() == 0 or any(x.endswith("khoa.txt") for x in man["skipped"]), man  # file không đọc được: ghi lại, không làm hỏng bản xuất
 team.ROOT, team.CLAUDE_HOME, team.CODEX_HOME = saved["ROOT"], saved["CLAUDE_HOME"], saved["CODEX_HOME"]
+# đăng nhập bằng tên + mật khẩu; sai nhiều lần thì khóa IP đó (qua cổng: IP thật cổng ghi), IP khác vẫn vào được
+team.WEB_USER = "lan"
+assert call("/login", {"username": "khac", "password": team.web_password()})[0] == 401
+assert call("/login", {"username": " LAN", "password": team.web_password()})[0] == 200
+team.FAILS["127.0.0.1"] = [team.time.time()] * 20
+assert call("/login", {"username": "lan", "password": team.web_password()})[0] == 429
+req = urllib.request.Request(base + "/login", json.dumps({"username": "lan", "password": team.web_password()}).encode(), {"X-Forwarded-For": "1.2.3.4"})
+assert urllib.request.urlopen(req).status == 200
+team.FAILS.clear()
+team.WEB_USER = ""
+assert '"/api/' not in (team.ROOT / "web.html").read_text()  # đường dẫn tương đối: chạy được dưới agent.3ftool.com/<tên>/
 srv.shutdown()
 print("ok web")
 
@@ -313,6 +326,43 @@ else:
 src = Path(__file__).with_name("install.sh").read_text()  # bộ cài không được đổi thiết lập ngủ của máy
 assert "pmset" not in src and "systemctl mask" not in src
 print("ok service")
+
+# cổng Internet: máy tự đăng ký khóa SSH rồi mở đường hầm ngược (không cần mở cổng modem); khóa máy chủ lấy qua HTTPS
+team.WEB_USER, team.PORTAL, team.PORTAL_CODE = "lan", "cong.example", "ma"
+pw0 = os.environ.pop("WEB_PASSWORD", None)  # mật khẩu thật của máy (nếu có) không ảnh hưởng test
+assert team.portal_ready() == "", team.portal_ready()
+os.environ["WEB_PASSWORD"] = "ngan"
+assert "10 ký tự" in team.portal_ready()
+del os.environ["WEB_PASSWORD"]
+if pw0:
+    os.environ["WEB_PASSWORD"] = pw0
+got, real_open, real_popen = {}, team.urllib.request.urlopen, team.subprocess.Popen
+team.urllib.request.urlopen = lambda req, timeout: got.update(req=req) or io.BytesIO(
+    json.dumps({"port": 19005, "ssh": "agentweb@cong.example", "hostkey": "ssh-ed25519 AAAA"}).encode())
+team.subprocess.Popen = lambda cmd, **k: got.update(cmd=cmd) if cmd[0] == "ssh" else real_popen(cmd, **k)  # ssh-keygen chạy thật
+try:
+    team.portal_once()
+finally:
+    team.urllib.request.urlopen, team.subprocess.Popen = real_open, real_popen
+body = json.loads(got["req"].data)
+assert got["req"].full_url == "https://cong.example/portal/register" and body["name"] == "lan" and body["code"] == "ma", body
+assert body["key"].startswith("ssh-ed25519 ") and (team.STATE / "portal_key").stat().st_mode & 0o077 == 0
+assert f"127.0.0.1:19005:127.0.0.1:{team.WEB_PORT}" in got["cmd"] and got["cmd"][-1] == "agentweb@cong.example", got["cmd"]
+assert "StrictHostKeyChecking=yes" in got["cmd"] and (team.STATE / "portal_known_hosts").read_text() == "cong.example ssh-ed25519 AAAA\n"
+assert team.public_url(True) == f"https://cong.example/lan/?t={team.web_token()}"
+k1 = body["key"]
+team.urllib.request.urlopen = lambda req, timeout: got.update(req=req) or io.BytesIO(json.dumps({"port": 1, "ssh": "a@b", "hostkey": "k"}).encode())
+team.subprocess.Popen = lambda cmd, **k: None if cmd[0] == "ssh" else real_popen(cmd, **k)
+try:
+    team.portal_once()  # cùng tên: giữ khóa
+    same = json.loads(got["req"].data)["key"] == k1
+    team.WEB_USER = "lan2"
+    team.portal_once()  # đổi tên: khóa mới
+finally:
+    team.urllib.request.urlopen, team.subprocess.Popen = real_open, real_popen
+assert same and json.loads(got["req"].data)["key"] != k1 and json.loads(got["req"].data)["key"].endswith(" agent-team-lan2")
+team.WEB_USER = team.PORTAL = team.PORTAL_CODE = ""
+print("ok portal")
 
 # trợ lý chủ động: điểm tin, tổng kết, nhắc việc đúng hẹn, mỗi thứ đúng 1 lần; nút duyệt từng đề xuất
 from datetime import datetime as dt

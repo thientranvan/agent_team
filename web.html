@@ -386,7 +386,8 @@ fieldset{border:1px solid var(--line);border-radius:14px;padding:10px 14px 4px;m
   <form class="login-card glass" id="login-form">
     <svg viewBox="100 100 824 824" aria-hidden="true"><rect x="100" y="100" width="824" height="824" rx="186" fill="#2f6fe4"/><rect x="262" y="306" width="500" height="400" rx="120" fill="#eef3ff"/>
       <rect x="320" y="398" width="384" height="178" rx="89" fill="#18264f"/><circle cx="432" cy="487" r="42" fill="#5ee3ff"/><circle cx="592" cy="487" r="42" fill="#5ee3ff"/></svg>
-    <h2>AGENT TEAM</h2><p class="muted">Nhập mật khẩu quản lý</p>
+    <h2>AGENT TEAM</h2><p class="muted">Đăng nhập quản lý</p>
+    <input id="user" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Tên đăng nhập">
     <input type="password" id="pw" autocomplete="current-password" placeholder="Mật khẩu" required>
     <button class="btn primary">Đăng nhập</button>
     <p class="err" id="login-err"></p>
@@ -408,7 +409,7 @@ const ago = t => { const s = Date.now() / 1000 - t; return s < 60 ? "vừa xong"
 const dur = s => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + " ngày " : "") + (h ? h + " giờ " : "") + m + " phút"; };
 const ICONS = {pdf: "📕", doc: "📘", docx: "📘", ppt: "📙", pptx: "📙", xls: "📗", xlsx: "📗", csv: "📗", png: "🖼️", jpg: "🖼️", jpeg: "🖼️", gif: "🖼️", webp: "🖼️", zip: "🗜️", mp3: "🎵", ogg: "🎵", oga: "🎵", m4a: "🎵", mp4: "🎬", mov: "🎬"};
 const fileIcon = n => ICONS[(n.split(".").pop() || "").toLowerCase()] || "📄";
-const fileUrl = p => "/api/file?path=" + encodeURIComponent(p);
+const fileUrl = p => "api/file?path=" + encodeURIComponent(p);
 const setText = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -505,7 +506,7 @@ function addEntry(e) {
 }
 async function press(data, mid, row) {
   $$("button", row).forEach(b => b.disabled = true);
-  await act("/api/button", {data, mid});
+  await act("api/button", {data, mid});
   $$("button", row).forEach(b => b.disabled = false);
 }
 const nearBottom = () => msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 140;
@@ -701,7 +702,7 @@ requestAnimationFrame(netFrame);
 async function poll() {
   if (!authed) return;
   try {
-    const s = await api("/api/state?since=" + offset + "&gen=" + gen);
+    const s = await api("api/state?since=" + offset + "&gen=" + gen);
     if (s.reset) { msgsEl.textContent = ""; byMid.clear(); lastDay = ""; }
     const stick = s.reset || nearBottom();
     agents = s.agents; tgOk = s.telegram;
@@ -808,7 +809,7 @@ function showPane(p) {
 }
 
 async function loadViec() {  // sổ việc trợ lý tự ghi (assistant/VIEC.md)
-  let d; try { d = await api("/api/viec"); } catch (e) { return; }
+  let d; try { d = await api("api/viec"); } catch (e) { return; }
   const secs = [];
   for (const line of d.text.replace(/<!--[\s\S]*?-->/g, "").split("\n")) {
     const t = line.trim();
@@ -821,7 +822,7 @@ async function loadViec() {  // sổ việc trợ lý tự ghi (assistant/VIEC.m
   if (el._last !== out) { el.innerHTML = out; el._last = out; }
 }
 async function loadOverview() {
-  try { sys = await api("/api/system"); } catch (e) { return; }
+  try { sys = await api("api/system"); } catch (e) { return; }
   const rows = agents.map(a => `<tr><td>${esc(a.icon)} ${esc(a.label)}</td><td>${fmtTok(a.tok || 0)}</td><td>${a.usd ? "$" + a.usd.toFixed(2) : "–"}</td></tr>`).join("");
   $("#tab-overview").innerHTML = `
     <section class="card"><h4>Hệ thống</h4><dl class="kv">
@@ -830,6 +831,7 @@ async function loadOverview() {
       <dt>Đã chạy</dt><dd>${dur(sys.uptime)} · Python ${esc(sys.python)}</dd>
       <dt>Telegram</dt><dd>${sys.telegram ? '<span class="ok">● đang kết nối</span>' : '<span class="bad">● mất kết nối</span>'}</dd>
       <dt>Web</dt><dd class="mono">${esc(sys.web)}${sys.web_local ? ' <span class="muted">(chỉ máy này)</span>' : ""}</dd>
+      ${sys.portal && sys.portal.on ? `<dt>Qua Internet</dt><dd>${sys.portal.up ? '<span class="ok">● đang mở</span>' : `<span class="bad">● chưa nối</span> <span class="muted">${esc(sys.portal.err || "đang nối…")}</span>`}</dd>` : ""}
       <dt>Thư mục</dt><dd class="mono">${esc(sys.root)}</dd>
     </dl></section>
     <section class="card"><h4>Mức sử dụng</h4><table class="tbl"><thead><tr><th>Agent</th><th>Token</th><th>Chi phí</th></tr></thead>
@@ -847,11 +849,11 @@ async function loadOverview() {
       <button class="btn sm" id="ov-restart">↻ Khởi động lại</button>
       <button class="btn sm" id="ov-logout">Đăng xuất</button>
     </div></section>`;
-  $("#ov-auto").onchange = e => act("/api/system/autostart", {on: e.target.checked});
-  $("#ov-update").onclick = e => { e.target.disabled = true; act("/api/system/update", {}).finally(() => { e.target.disabled = false; }); };
-  $("#ov-stopall").onclick = async () => { if (await confirmBox("Dừng mọi việc đang chạy?", "Các agent giữ nguyên trí nhớ, chỉ dừng việc hiện tại.", "Dừng tất cả", true)) act("/api/system/stopall", {}); };
-  $("#ov-restart").onclick = async () => { if (await confirmBox("Khởi động lại gateway?", "Mất vài giây. Agent đang làm không bị ảnh hưởng.", "Khởi động lại")) act("/api/system/restart", {}, "Đang khởi động lại…"); };
-  $("#ov-logout").onclick = async () => { await fetch("/logout", {method: "POST"}); location.reload(); };
+  $("#ov-auto").onchange = e => act("api/system/autostart", {on: e.target.checked});
+  $("#ov-update").onclick = e => { e.target.disabled = true; act("api/system/update", {}).finally(() => { e.target.disabled = false; }); };
+  $("#ov-stopall").onclick = async () => { if (await confirmBox("Dừng mọi việc đang chạy?", "Các agent giữ nguyên trí nhớ, chỉ dừng việc hiện tại.", "Dừng tất cả", true)) act("api/system/stopall", {}); };
+  $("#ov-restart").onclick = async () => { if (await confirmBox("Khởi động lại gateway?", "Mất vài giây. Agent đang làm không bị ảnh hưởng.", "Khởi động lại")) act("api/system/restart", {}, "Đang khởi động lại…"); };
+  $("#ov-logout").onclick = async () => { await fetch("logout", {method: "POST"}); location.reload(); };
 }
 
 function buildAgentPanel() {
@@ -885,32 +887,32 @@ function buildAgentPanel() {
       ${isMain ? "" : `<button class="btn sm danger" id="ad-del">🗑 Xóa agent</button>`}
     </div></section>`;
   const n = a.name;
-  $("#ad-model").onchange = e => act("/api/agent/set", {name: n, model: e.target.value}, "Đã đổi model");
+  $("#ad-model").onchange = e => act("api/agent/set", {name: n, model: e.target.value}, "Đã đổi model");
   $$("#ad-effort button").forEach(b => b.onclick = async () => {
-    if (await act("/api/agent/set", {name: n, effort: b.dataset.e}, "Mức suy nghĩ: " + b.dataset.e))
+    if (await act("api/agent/set", {name: n, effort: b.dataset.e}, "Mức suy nghĩ: " + b.dataset.e))
       $$("#ad-effort button").forEach(x => x.classList.toggle("on", x === b));
   });
   if (!isMain) {
-    $("#ad-save").onclick = () => act("/api/agent/set", {name: n, icon: $("#ad-icon").value.trim(), title: $("#ad-title").value.trim()}, "Đã lưu");
+    $("#ad-save").onclick = () => act("api/agent/set", {name: n, icon: $("#ad-icon").value.trim(), title: $("#ad-title").value.trim()}, "Đã lưu");
     $("#ad-send").onclick = async () => {
       const text = $("#ad-task").value.trim(); if (!text) return toast("Nhập nội dung việc", true);
-      if (await act("/api/agent/task", {name: n, text, new: $("#ad-new").checked}, "Đã giao việc")) { $("#ad-task").value = ""; }
+      if (await act("api/agent/task", {name: n, text, new: $("#ad-new").checked}, "Đã giao việc")) { $("#ad-task").value = ""; }
     };
     $("#ad-del").onclick = async () => {
       if (await confirmBox(`Xóa hẳn agent ${a.label}?`, "Trí nhớ của agent sẽ mất. File trong thư mục out/ vẫn giữ.", "Xóa agent", true)) {
-        if (await act("/api/agent/delete", {name: n})) closeDrawer();
+        if (await act("api/agent/delete", {name: n})) closeDrawer();
       }
     };
   }
-  $("#ad-stop").onclick = () => act("/api/agent/stop", {name: n});
+  $("#ad-stop").onclick = () => act("api/agent/stop", {name: n});
   $("#ad-reset").onclick = async () => {
-    if (await confirmBox(`Xóa trí nhớ phiên của ${a.label}?`, "Lượt sau agent bắt đầu phiên mới. Sổ tay NOTES.md vẫn giữ.", "Xóa trí nhớ")) act("/api/agent/reset", {name: n});
+    if (await confirmBox(`Xóa trí nhớ phiên của ${a.label}?`, "Lượt sau agent bắt đầu phiên mới. Sổ tay NOTES.md vẫn giữ.", "Xóa trí nhớ")) act("api/agent/reset", {name: n});
   };
   renderRoom(); loadAgentDetail();
 }
 async function loadAgentDetail() {
   if (!selected || !$("#ad-progress")) return;
-  let d; try { d = await api("/api/agent?name=" + encodeURIComponent(selected)); } catch (e) { return; }
+  let d; try { d = await api("api/agent?name=" + encodeURIComponent(selected)); } catch (e) { return; }
   const pr = $("#ad-progress"); if (!pr) return;
   const stick = pr.scrollHeight - pr.scrollTop - pr.clientHeight < 40;
   logInto(pr, d.progress); if (stick) pr.scrollTop = pr.scrollHeight;
@@ -923,14 +925,14 @@ async function loadAgentDetail() {
 }
 async function selectAgent(name) {
   selected = name;
-  if (!sys) { try { sys = await api("/api/system"); } catch (e) {} }
+  if (!sys) { try { sys = await api("api/system"); } catch (e) {} }
   $("#drawer").classList.add("open"); buildAgentPanel();
 }
 function logInto(el, t) {  // mốc giờ [..] nhỏ, mờ
   el.innerHTML = esc(t).replace(/^\[[\d\/: ]+\]/gm, m => `<span class="ts">${m}</span>`);
 }
 async function loadLogs() {
-  try { const d = await api("/api/log?name=" + encodeURIComponent($("#log-name").value || "gateway"));
+  try { const d = await api("api/log?name=" + encodeURIComponent($("#log-name").value || "gateway"));
     const el = $("#log-text"), stick = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
     logInto(el, d.text); if (stick) el.scrollTop = el.scrollHeight;
   } catch (e) {}
@@ -965,16 +967,16 @@ function confirmBox(title, text, okText, danger) {
   });
 }
 async function openSettings() {
-  let items; try { ({items} = await api("/api/settings")); } catch (e) { return; }
+  let items; try { ({items} = await api("api/settings")); } catch (e) { return; }
   const groups = [...new Set(items.map(i => i.group))];
   const html = groups.map(g => `<fieldset><legend>${esc(g)}</legend>${items.filter(i => i.group === g).map(i => `
     <label class="field"><span>${esc(i.label)} <code>${i.key}</code></span>
       <input name="${i.key}" type="${i.secret ? "password" : "text"}" value="${esc(i.value)}" autocomplete="off"
         placeholder="${esc(i.secret ? (i.set ? "•••••• đã đặt · bỏ trống = giữ nguyên" : "chưa đặt" + (i.default ? " · " + i.default : "")) : (i.default ? "mặc định: " + i.default : ""))}"></label>`).join("")}</fieldset>`).join("")
     + `<p class="hint">Bỏ trống = dùng mặc định. Lưu xong gateway khởi động lại để áp dụng (vài giây); agent đang làm không bị ảnh hưởng. Đổi mật khẩu web thì cần đăng nhập lại. Chưa biết Chat ID: nhắn thử cho bot rồi xem Nhật ký, dòng "bỏ qua: chat_id=… user_id=…".</p><p class="hint"><b>Xuất dữ liệu</b>: tải 1 file chứa toàn bộ agent, trí nhớ, công việc, lịch sử chat và file (có cả token bot, mật khẩu: giữ kín). Khôi phục trên máy khác: cài tool, rồi chạy <code>./team import TÊN-FILE</code> trong thư mục tool.</p>`;
-  openModal("Thiết lập", html, [{text: "Hủy"}, {text: "⬇ Xuất dữ liệu", run: () => { location.href = "/api/export"; toast("Đang đóng gói, trình duyệt sẽ tự tải về…"); }}, {text: "Lưu & khởi động lại", cls: "primary", run: async sh => {
+  openModal("Thiết lập", html, [{text: "Hủy"}, {text: "⬇ Xuất dữ liệu", run: () => { location.href = "api/export"; toast("Đang đóng gói, trình duyệt sẽ tự tải về…"); }}, {text: "Lưu & khởi động lại", cls: "primary", run: async sh => {
     const data = {}; $$("input", sh).forEach(i => data[i.name] = i.value);
-    await api("/api/settings", data); toast("Đã lưu, đang khởi động lại…");
+    await api("api/settings", data); toast("Đã lưu, đang khởi động lại…");
     setTimeout(() => location.reload(), 3500);
   }}]);
 }
@@ -992,7 +994,7 @@ function openSpawn() {
   openModal("Agent mới", html, [{text: "Hủy"}, {text: "Tạo agent", cls: "primary", run: async sh => {
     const d = {}; $$("input,select,textarea", sh).forEach(i => d[i.name] = i.value.trim());
     if (!/^[a-z0-9_-]{1,32}$/.test(d.name)) throw new Error("Tên nội bộ chỉ gồm a-z, 0-9, dấu - (tối đa 32 ký tự)");
-    await api("/api/agent/spawn", d); toast("Đã tạo agent " + (d.title || d.name));
+    await api("api/agent/spawn", d); toast("Đã tạo agent " + (d.title || d.name));
   }}]);
   const sh = $(".sheet"), cli = $("[name=cli]", sh), model = $("[name=model]", sh);
   const fill = () => { model.innerHTML = (models[cli.value] || []).map(m => `<option>${esc(m)}</option>`).join(""); };
@@ -1003,13 +1005,13 @@ function showLogin() { authed = false; $("#login").hidden = false; setTimeout(()
 /* ---- gửi tin, gửi file ---- */
 function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 180) + "px"; }
 async function sendText(text) {
-  try { await api("/api/send", {text}); return true; } catch (e) { if (e.message !== "auth") toast(e.message, true); return false; }
+  try { await api("api/send", {text}); return true; } catch (e) { if (e.message !== "auth") toast(e.message, true); return false; }
 }
 async function upload(f) {
   if (f.size > 50 * 1048576) return toast("File lớn hơn 50MB", true);
   const text = input.value.trim(); toast("Đang gửi " + f.name + "…");
   try {
-    const r = await fetch("/api/upload", {method: "POST", body: f,
+    const r = await fetch("api/upload", {method: "POST", body: f,
       headers: {"X-Team": "1", "X-Filename": encodeURIComponent(f.name), "X-Text": encodeURIComponent(text)}});
     if (r.status === 401) return showLogin();
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Lỗi " + r.status);
@@ -1044,15 +1046,15 @@ $("#btn-settings").onclick = openSettings;
 $("#btn-spawn").onclick = openSpawn;
 $("#btn-quit").onclick = async () => {
   if (!await confirmBox("Tắt hệ thống?", "Mọi việc đang chạy sẽ dừng. Bot Telegram và trang này ngừng hoạt động.\nBật lại: bấm biểu tượng Agent Team, hoặc chạy ./team start trên máy.", "Tắt hệ thống", true)) return;
-  if (await act("/api/system/quit", {})) {
+  if (await act("api/system/quit", {})) {
     authed = false;
     document.body.innerHTML = `<div class="off"><div>⏻</div><h2>Hệ thống đã tắt</h2><p class="muted">Bật lại: bấm biểu tượng <b>Agent Team</b>, hoặc chạy <code>./team start</code> trên máy.</p></div>`;
   }
 };
 $("#login-form").onsubmit = async e => {
   e.preventDefault();
-  const r = await fetch("/login", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({password: $("#pw").value})});
-  if (r.ok) location.reload(); else { $("#login-err").textContent = "Sai mật khẩu"; $("#pw").select(); }
+  const r = await fetch("login", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({username: $("#user").value.trim(), password: $("#pw").value})});
+  if (r.ok) location.reload(); else { $("#login-err").textContent = (await r.json().catch(() => ({}))).error || "Sai tên đăng nhập hoặc mật khẩu"; $("#pw").select(); }
 };
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshTab(); });
 setInterval(() => {  // tổng quan chạy git log nên chỉ tải khi mở thẻ
@@ -1063,7 +1065,7 @@ setInterval(() => {  // tổng quan chạy git log nên chỉ tải khi mở th�
 setInterval(() => setText($("#clock"), new Date().toLocaleTimeString("vi-VN", {hour12: false})), 1000);
 
 poll();
-api("/api/system").then(s => { sys = s; }).catch(() => {});
+api("api/system").then(s => { sys = s; }).catch(() => {});
 </script>
 </body>
 </html>

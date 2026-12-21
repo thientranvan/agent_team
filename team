@@ -76,6 +76,9 @@ STRICT_NOTE = ("\n\n🛡 <b>Chế độ nghiêm ngặt</b> (tùy chọn, riêng 
 LOG_MAX = 10 * 2**20
 CHATLOG, CHAT_MAX = STATE / "chat.jsonl", 5 * 2**20  # toàn bộ cuộc chat, giao diện web đọc để hiện giống hệt Telegram
 WEB_HOST, WEB_PORT = E("WEB_HOST", "127.0.0.1"), int(E("WEB_PORT", "8765"))  # 0.0.0.0 = mở cho mạng LAN; cổng 0 = tắt web
+WEB_USER = E("WEB_USER", "").strip().lower()  # tên đăng nhập web; cũng là tên hệ thống trên cổng PORTAL
+PORTAL = re.sub(r"^https?://|/+$", "", E("PORTAL", "").strip())  # cổng quản trị qua Internet, vd agent.3ftool.com
+PORTAL_CODE = E("PORTAL_CODE", "")  # mã đăng ký do chủ cổng cấp
 BRIEF_AT, RECAP_AT = E("BRIEF_AT", "07:30"), E("RECAP_AT", "21:00")  # trợ lý tự điểm tin sáng / tổng kết tối (CN: tuần); trống = tắt
 QUIET = E("QUIET", "22-8")  # giờ im lặng: hoãn nhắc việc (điểm tin, tổng kết vẫn chạy đúng giờ đã đặt)
 VIEC, PULSE = ROOT / "assistant" / "VIEC.md", STATE / "pulse.json"  # sổ việc của trợ lý; nhịp chủ động đã chạy
@@ -266,6 +269,8 @@ def btn(text, data):
 
 # ---------- Telegram ----------
 def tg(method, data, files=None, timeout=30):
+    if not TOKEN:  # chưa có bot: chỉ chạy web; tin vẫn vào chat web, id tin tự đánh để nút bấm/sửa tin chạy đúng
+        return {"message_id": time.time_ns() // 1000}
     url = f"https://api.telegram.org/bot{TOKEN}/{method}"
     if files:
         b = uuid.uuid4().hex
@@ -628,8 +633,9 @@ def tmux_send(target, text=None, host=None, wait=False, limit=WAIT_MAX, every=15
     if text:
         if running():
             sys.exit("phiên đang chạy dở nên chưa gửi (tránh chồng lệnh). Dùng --wait chờ xong rồi gửi lại.")
-        tm("load-buffer", "-b", "team", "-", data=text)
-        tm("paste-buffer", "-p", "-d", "-b", "team", "-t", target)  # -p: dán kiểu bracketed, xuống dòng không thành Enter
+        buf = f"team{os.getpid()}"
+        tm("load-buffer", "-b", buf, "-", data=text)
+        tm("paste-buffer", "-p", "-d", "-b", buf, "-t", target)  # -p: dán kiểu bracketed, xuống dòng không thành Enter
         for _ in range(3):
             time.sleep(1)
             tm("send-keys", "-t", target, "Enter")
@@ -1056,8 +1062,8 @@ def command(cmd, arg):
         enqueue(MAIN, f"[ĐIỂM TIN SÁNG] {stamp(datetime.now())} (người dùng yêu cầu điểm tin ngay)", "user", "pulse", 0)
         sysmsg("trợ lý đang điểm tin, chờ chút")
     elif cmd == "web":
-        local = WEB_HOST in ("127.0.0.1", "localhost")
-        say(f"🖥 <b>Giao diện quản lý</b>: <a href=\"{esc(web_url(True))}\">mở</a> (link có sẵn đăng nhập, đừng chia sẻ)"
+        local = WEB_HOST in ("127.0.0.1", "localhost") and not PORTAL
+        say(f"🖥 <b>Giao diện quản lý</b>: <a href=\"{esc(public_url(True))}\">mở</a> (link có sẵn đăng nhập, đừng chia sẻ)"
             + ("\n<i>Chỉ mở được trên chính máy chạy tool. Muốn mở từ máy khác: Thiết lập → WEB_HOST=0.0.0.0.</i>" if local else ""))
     else:
         say(HELP, KEYBOARD)
@@ -1436,6 +1442,9 @@ def serve():
             srv.daemon_threads = True
             threading.Thread(target=srv.serve_forever, daemon=True).start()
             print(f"giao diện web: {web_url()} (mật khẩu: WEB_PASSWORD trong .env hoặc state/web_password; hoặc nhắn /web cho bot)", flush=True)
+            if PORTAL:
+                why = portal_ready()
+                print(f"chưa mở ra Internet qua {PORTAL}: {why}", flush=True) if why else threading.Thread(target=portal_loop, daemon=True).start()
         except OSError as e:
             print(f"không mở được giao diện web cổng {WEB_PORT}: {e}", flush=True)
     if UPDATE_HOURS:
@@ -1470,7 +1479,7 @@ def serve():
                                         "allowed_updates": ["message", "callback_query"]}, timeout=30)
             TG["ok"] = time.time()
         except Exception as e:
-            print(f"getUpdates lỗi: {e}", flush=True)
+            print(f"getUpdates lỗi: {e}" + (" (bot này đang chạy ở máy khác: một bot chỉ chạy ở một nơi)" if "409" in str(e) else ""), flush=True)
             updates = []
             time.sleep(5)
         for u in updates:
@@ -1489,6 +1498,9 @@ SETTINGS = [  # (khóa .env, nhãn, nhóm, mặc định, bí mật)
     ("WEB_PASSWORD", "Mật khẩu giao diện web", "Giao diện web", "tự sinh, xem state/web_password", True),
     ("WEB_HOST", "Địa chỉ (127.0.0.1 = chỉ máy này, 0.0.0.0 = cả mạng LAN)", "Giao diện web", "127.0.0.1", False),
     ("WEB_PORT", "Cổng (0 = tắt web)", "Giao diện web", "8765", False),
+    ("WEB_USER", "Tên đăng nhập (a-z, 0-9, dấu -); cũng là tên hệ thống trên cổng Internet", "Giao diện web", "", False),
+    ("PORTAL", "Cổng quản trị qua Internet (vd agent.3ftool.com; trống = chỉ trong mạng)", "Giao diện web", "", False),
+    ("PORTAL_CODE", "Mã đăng ký cổng (chủ cổng cấp)", "Giao diện web", "", True),
     ("DRIVE", "Thư mục Google Drive", "Agent", "~/Library/CloudStorage", False),
     ("MAX_AGENTS", "Số agent tối đa", "Agent", "8", False),
     ("TASK_TIMEOUT", "Giây tối đa cho 1 lượt agent (0 = không giới hạn)", "Agent", "21600", False),
@@ -1538,6 +1550,77 @@ def lan_ip():
     finally:
         s.close()
 
+
+PORTAL_ST = {"up": False, "err": ""}  # tình trạng đường hầm, hiện ở Tổng quan
+
+def public_url(login=False):
+    """Link mở trang quản trị: qua cổng Internet nếu đã cấu hình, không thì địa chỉ trong mạng."""
+    if not (PORTAL and WEB_USER):
+        return web_url(login)
+    return f"https://{PORTAL}/{WEB_USER}/" + (f"?t={web_token()}" if login else "")
+
+def portal_ready():
+    """Lý do chưa được mở ra Internet (chuỗi rỗng = được)."""
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,30}", WEB_USER):
+        return "WEB_USER (tên đăng nhập) phải gồm a-z, 0-9, dấu -, 2–31 ký tự"
+    if len(web_password()) < 10:
+        return "mật khẩu web phải từ 10 ký tự trở lên mới được mở ra Internet"
+    if not PORTAL_CODE:
+        return "thiếu PORTAL_CODE (mã đăng ký cổng)"
+    return ""
+
+def portal_once():
+    """Đăng ký khóa SSH với cổng rồi mở đường hầm ngược. Máy chỉ gọi ra ngoài: không cần mở cổng modem, đổi IP không sao."""
+    key, pub = STATE / "portal_key", STATE / "portal_key.pub"  # khóa đi theo bản xuất: chuyển máy vẫn giữ được tên trên cổng
+    if not pub.exists() or not pub.read_text().strip().endswith(f" agent-team-{WEB_USER}"):  # đổi tên: khóa mới (cổng không cho 1 khóa giữ 2 tên)
+        key.unlink(missing_ok=True)
+        pub.unlink(missing_ok=True)
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", f"agent-team-{WEB_USER}", "-f", str(key)], check=True)
+    body = json.dumps({"name": WEB_USER, "key": pub.read_text().strip(), "code": PORTAL_CODE}).encode()
+    req = urllib.request.Request(f"https://{PORTAL}/portal/register", body, {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        info = json.loads(r.read())
+    port, user_host = int(info["port"]), info["ssh"]
+    known = STATE / "portal_known_hosts"  # khóa máy chủ lấy qua HTTPS: không phải "tin lần đầu"
+    known.write_text(f"{user_host.split('@')[-1]} {info['hostkey']}\n")
+    return subprocess.Popen(["ssh", "-i", str(key), "-o", "IdentitiesOnly=yes", "-o", f"UserKnownHostsFile={known}",
+                             "-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
+                             "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3",
+                             "-N", "-R", f"127.0.0.1:{port}:127.0.0.1:{WEB_PORT}", user_host],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+
+def portal_stop():
+    try:
+        os.kill(int((STATE / "portal.pid").read_text()), signal.SIGTERM)
+    except (OSError, ValueError):
+        pass
+
+def portal_loop():
+    """Giữ đường hầm tới cổng PORTAL: đứt (mất mạng, đổi IP, máy ngủ dậy) thì tự nối lại sau vài giây."""
+    portal_stop()  # đường hầm của bản gateway trước (nạp lại code)
+    while True:
+        wait = 15
+        try:
+            p = portal_once()
+            (STATE / "portal.pid").write_text(str(p.pid))
+            try:
+                p.wait(timeout=5)  # nối hỏng (cổng cũ chưa nhả, khóa bị từ chối) thì ssh thoát ngay
+            except subprocess.TimeoutExpired:
+                PORTAL_ST.update(up=True, err="")
+                print(f"đã mở trang quản trị qua https://{PORTAL} (tên đăng nhập: {WEB_USER})", flush=True)
+            err = p.communicate()[1].strip()
+            PORTAL_ST.update(up=False, err=err[-200:] or "đường hầm bị ngắt")
+        except urllib.error.HTTPError as e:
+            try:
+                why = json.loads(e.read()).get("error") or e.reason
+            except ValueError:
+                why = e.reason
+            PORTAL_ST.update(up=False, err=f"cổng từ chối đăng ký: {why}")
+            wait = 300
+        except Exception as e:
+            PORTAL_ST.update(up=False, err=f"{type(e).__name__}: {e}")
+        print(f"[cổng {PORTAL}: {PORTAL_ST['err']}; thử lại sau {wait} giây]", flush=True)
+        time.sleep(wait)
 
 def web_url(login=False):
     host = lan_ip() if WEB_HOST in ("0.0.0.0", "") else WEB_HOST
@@ -1597,8 +1680,8 @@ def api_system(q):
         return subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True).stdout.strip()
     reg = load()
     return {"version": git("log", "-1", "--date=format:%d/%m/%Y %H:%M", "--format=%h · %s · %cd") or "(không cài bằng git)", "host": socket.gethostname(),
-            "pid": os.getpid(), "uptime": time.time() - START, "python": sys.version.split()[0], "web": web_url(),
-            "web_local": WEB_HOST in ("127.0.0.1", "localhost"), "telegram": time.time() - TG["ok"] < 90,
+            "pid": os.getpid(), "uptime": time.time() - START, "python": sys.version.split()[0], "web": public_url(), "portal": dict(PORTAL_ST, on=bool(PORTAL)),
+            "web_local": WEB_HOST in ("127.0.0.1", "localhost") and not PORTAL, "telegram": time.time() - TG["ok"] < 90,
             "update_hours": UPDATE_HOURS, "watch": WATCH_MINUTES, "max_agents": MAX_AGENTS, "root": str(ROOT),
             "tok": sum(a.get("tok", 0) for a in reg.values()), "usd": sum(a.get("usd", 0) for a in reg.values()),
             "plan": json.loads(PLAN.read_text()) if PLAN.exists() else [], "models": MODELS, "efforts": EFFORTS,
@@ -1685,6 +1768,7 @@ def quit_all():
     names = stop_all()
     sysmsg("hệ thống đã tắt từ giao diện web" + (f" (đã dừng {', '.join(names)})" if names else "")
            + ". Bật lại: chạy ./team serve, hoặc khởi động lại máy nếu đã cài tự chạy.")
+    portal_stop()
     later(lambda: os._exit(0))  # thoát bình thường: launchd/systemd không tự bật lại
 
 
@@ -1785,6 +1869,8 @@ POSTS = {
 SEC = [("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), ("X-Frame-Options", "DENY")]
 
 
+FAILS = {}  # IP → mốc giờ các lần đăng nhập sai (chống dò mật khẩu)
+
 class Web(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -1856,13 +1942,23 @@ class Web(BaseHTTPRequestHandler):
             return self.reply(200, {"ok": True}, headers=[self.cookie("", 0)])
         if u.path == "/login":
             try:
-                pw = json.loads(body or b"{}").get("password") or ""
-            except ValueError:
-                pw = ""
-            if same(pw, web_password()):
+                d = json.loads(body or b"{}")
+                pw, user = str(d.get("password") or ""), str(d.get("username") or "").strip().lower()
+            except (ValueError, AttributeError):
+                pw = user = ""
+            now, ip = time.time(), self.client_address[0]
+            if ip == "127.0.0.1":  # qua đường hầm: IP thật do cổng ghi (cổng bỏ giá trị client tự gửi)
+                ip = self.headers.get("X-Forwarded-For", ip).split(",")[-1].strip()
+            if len(FAILS) > 10000:
+                FAILS.clear()
+            fails = FAILS[ip] = [t for t in FAILS.get(ip, []) if now - t < 900]
+            if len(fails) >= 20:  # dò mật khẩu: khóa IP đó 15 phút
+                return self.reply(429, {"error": "Sai quá nhiều lần, thử lại sau 15 phút"})
+            if same(pw, web_password()) and (not WEB_USER or same(user, WEB_USER)):
                 return self.reply(200, {"ok": True}, headers=[self.cookie(web_token())])
+            fails.append(now)
             time.sleep(1)  # chậm đoán mật khẩu
-            return self.reply(401, {"error": "Sai mật khẩu"})
+            return self.reply(401, {"error": "Sai tên đăng nhập hoặc mật khẩu"})
         if not self.authed() or self.headers.get("X-Team") != "1":  # X-Team: trang lạ không gửi lệnh thay người dùng được
             return self.reply(401, {"error": "Chưa đăng nhập"})
         try:
@@ -2026,7 +2122,8 @@ def shortcut():
 # ---------- xuất / nhập dữ liệu: chuyển nguyên hệ thống sang máy khác ----------
 CLAUDE_HOME, CODEX_HOME = Path.home() / ".claude", Path(E("CODEX_HOME") or Path.home() / ".codex")
 TOPS = (".env", "state", "assistant", "agents", "kb", "uploads", "logs")
-LOCAL = {"state/path", "state/com.agent-team.plist", "state/gateway.lock", "state/registry.lock"}  # gắn với máy này, không mang đi
+LOCAL = {"state/path", "state/com.agent-team.plist", "state/gateway.lock", "state/registry.lock", "state/portal_known_hosts",
+         "state/portal.pid"}  # gắn với máy này, không mang đi
 TEXT = {".md", ".json", ".jsonl", ".txt", ".py", ".sh", ".csv"}  # file chữ: khi nhập, đổi đường dẫn thư mục cũ thành mới
 
 def code_files():

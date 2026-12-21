@@ -13,7 +13,7 @@ Mỗi người tự cài trên máy mình, dùng bot và tài khoản Claude/Cod
 
 ## Cài đặt
 0. `git clone https://github.com/thientranvan/agent_team.git && cd agent_team` (cài bằng git để tự cập nhật).
-1. Nhắn [@BotFather](https://t.me/BotFather) → `/newbot` → lấy token.
+1. Nhắn [@BotFather](https://t.me/BotFather) → `/newbot` → lấy token. Bot là tùy chọn: chưa có thì hệ thống chạy bằng trang quản trị web, thêm bot sau trong Thiết lập.
 2. `./install.sh` → tạo `.env`. Điền `TELEGRAM_TOKEN`, `DRIVE`.
 3. `./team serve`, nhắn thử cho bot. Log in ra `bỏ qua: chat_id=… user_id=…`. Điền 2 số vào `CHAT_ID`, `ALLOWED_USERS`. Ctrl+C.
 4. `./install.sh --autostart` và **ngồi cạnh đến hết**: cài xong là bỏ máy đó, nên mọi quyền phải xin ngay lúc này.
@@ -24,6 +24,8 @@ Mỗi người tự cài trên máy mình, dùng bot và tài khoản Claude/Cod
    - FileVault đang bật thì máy khởi động lại sẽ dừng ở màn hình mật khẩu. Script sẽ nhắc.
 
    Không cần tự khởi động: bỏ `--autostart`. Bật/tắt sau cũng được: `./team autostart on|off`, hoặc công tắc trong trang quản trị → Tổng quan.
+
+Mỗi máy chỉ cài một hệ thống. Cần nhiều hệ thống (vd cho người khác dùng riêng) thì mỗi hệ thống một máy ảo: các agent chạy toàn quyền, chung máy là đọc được dữ liệu của nhau.
 
 Bộ cài tạo biểu tượng **Agent Team** (macOS: Launchpad, Spotlight, Desktop; Linux: menu ứng dụng). Bấm vào: hệ thống chưa chạy thì tự bật nền, rồi mở trang quản trị đã đăng nhập sẵn; đang chạy thì mở luôn trang quản trị. Lệnh tương đương: `./team start`. Chỉ một gateway được chạy tại một thời điểm.
 
@@ -50,12 +52,20 @@ Mở `http://127.0.0.1:8765` trên máy chạy tool, hoặc nhắn `/web` cho bo
 - Tổng quan: phiên bản, kết nối Telegram, mức dùng token và chi phí, kế hoạch chờ xác nhận, kiểm tra cập nhật, khởi động lại, dừng mọi việc.
 - Nhật ký gateway và từng agent. Thiết lập: sửa `.env` ngay trên web. Nút Thoát: tắt hẳn hệ thống.
 
-Mặc định chỉ mở được trên chính máy đó. Muốn mở từ điện thoại/máy khác cùng mạng: đặt `WEB_HOST=0.0.0.0`. Web chạy HTTP thường, mật khẩu đi không mã hóa, nên chỉ làm vậy trong mạng tin cậy. Mở từ xa qua Internet thì dùng Tailscale, đừng mở cổng ra Internet.
+Mặc định chỉ mở được trên chính máy đó. Muốn mở từ điện thoại/máy khác cùng mạng: đặt `WEB_HOST=0.0.0.0`. Web chạy HTTP thường, mật khẩu đi không mã hóa, nên chỉ làm vậy trong mạng tin cậy.
+
+### Mở qua Internet (cổng agent.3ftool.com)
+Trong Thiết lập → Giao diện web điền `WEB_USER` (tên đăng nhập, cũng là tên của máy trên cổng: chữ thường không dấu, số, dấu -), `PORTAL=agent.3ftool.com`, `PORTAL_CODE` (mã đăng ký, hỏi chủ cổng), và `WEB_PASSWORD` từ 10 ký tự trở lên. Lưu xong, trang quản trị mở được ở `https://agent.3ftool.com/TÊN/`; trang `https://agent.3ftool.com` cho nhập tên và mật khẩu. Nhiều máy dùng chung cổng, mở cùng lúc trên một trình duyệt không lẫn nhau.
+- Máy tự nối ra cổng bằng đường hầm SSH (khóa riêng tự sinh trong `state/`, chỉ được mở đúng một cổng trên server, không vào được shell). Không cần mở cổng modem, IP đổi không sao; mất mạng hay máy ngủ dậy thì tự nối lại sau vài giây. Tổng quan có dòng **Qua Internet** báo đang mở hay lý do chưa nối.
+- Server không giữ mật khẩu: mật khẩu do chính máy kiểm. Sai 20 lần trong 15 phút thì IP đó bị khóa 15 phút.
+- Nhắn `/web` cho bot: link qua cổng, có sẵn đăng nhập.
+- Mã đăng ký chỉ dùng cho máy của bạn hoặc người bạn tin: mọi hệ thống chung một tên miền, nên trang của một hệ thống mở trong trình duyệt đang đăng nhập hệ thống khác có thể gọi lệnh sang hệ thống đó. Cổng không cho đăng ký đè tên đã có của máy khác.
+- Chủ cổng xem/xóa tên: `sudo -u agentweb python3 /var/www/agents/portal.py list|remove TÊN` (trên server). Đổi `WEB_USER` thì máy tự tạo khóa mới và đăng ký tên mới; tên cũ xóa bằng lệnh trên.
 
 ## Chuyển sang máy khác, sao lưu
 1. Máy cũ: `./team export` (hoặc trang quản trị → Thiết lập → ⬇ Xuất dữ liệu). Ra 1 file `agent-team-NGÀY-GIỜ.tgz` gồm mọi agent, sổ tay, nhật ký việc, sổ việc của trợ lý, lịch sử chat, file, kho chung, `.env`, và bộ nhớ phiên đang dùng của từng agent (agent nhớ việc đang dở). File có token bot, mật khẩu: giữ kín, đừng gửi qua chat.
 2. Máy mới: cài tool như trên, cài và đăng nhập `claude`/`codex`, bấm Thoát nếu hệ thống đã tự bật, rồi `./team import agent-team-....tgz`. Đường dẫn thư mục tool cũ trong dữ liệu tự đổi sang chỗ mới; dữ liệu đang có trên máy mới được xuất dự phòng trước khi thay.
-3. Tắt hệ thống ở máy cũ (một bot Telegram không chạy được ở 2 máy), rồi `./team start` ở máy mới. Drive ở máy mới nằm chỗ khác thì sửa `DRIVE` trong Thiết lập.
+3. Tắt hệ thống ở máy cũ (một bot Telegram không chạy được ở 2 máy), rồi `./team start` ở máy mới. Drive ở máy mới nằm chỗ khác thì sửa `DRIVE` trong Thiết lập. Dùng cổng Internet: máy mới tự đăng ký lại cùng tên, link cũ trỏ sang máy mới.
 
 ## Cấu trúc
 | Đường dẫn | Nội dung |
