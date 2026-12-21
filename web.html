@@ -971,8 +971,8 @@ async function openSettings() {
     <label class="field"><span>${esc(i.label)} <code>${i.key}</code></span>
       <input name="${i.key}" type="${i.secret ? "password" : "text"}" value="${esc(i.value)}" autocomplete="off"
         placeholder="${esc(i.secret ? (i.set ? "•••••• đã đặt · bỏ trống = giữ nguyên" : "chưa đặt" + (i.default ? " · " + i.default : "")) : (i.default ? "mặc định: " + i.default : ""))}"></label>`).join("")}</fieldset>`).join("")
-    + `<p class="hint">Bỏ trống = dùng mặc định. Lưu xong gateway khởi động lại để áp dụng (vài giây); agent đang làm không bị ảnh hưởng. Đổi mật khẩu web thì cần đăng nhập lại. Chưa biết Chat ID: nhắn thử cho bot rồi xem Nhật ký, dòng "bỏ qua: chat_id=… user_id=…".</p>`;
-  openModal("Thiết lập", html, [{text: "Hủy"}, {text: "Lưu & khởi động lại", cls: "primary", run: async sh => {
+    + `<p class="hint">Bỏ trống = dùng mặc định. Lưu xong gateway khởi động lại để áp dụng (vài giây); agent đang làm không bị ảnh hưởng. Đổi mật khẩu web thì cần đăng nhập lại. Chưa biết Chat ID: nhắn thử cho bot rồi xem Nhật ký, dòng "bỏ qua: chat_id=… user_id=…".</p><p class="hint"><b>Xuất dữ liệu</b>: tải 1 file chứa toàn bộ agent, trí nhớ, công việc, lịch sử chat và file (có cả token bot, mật khẩu: giữ kín). Khôi phục trên máy khác: cài tool, rồi chạy <code>./team import TÊN-FILE</code> trong thư mục tool.</p>`;
+  openModal("Thiết lập", html, [{text: "Hủy"}, {text: "⬇ Xuất dữ liệu", run: () => { location.href = "/api/export"; toast("Đang đóng gói, trình duyệt sẽ tự tải về…"); }}, {text: "Lưu & khởi động lại", cls: "primary", run: async sh => {
     const data = {}; $$("input", sh).forEach(i => data[i.name] = i.value);
     await api("/api/settings", data); toast("Đã lưu, đang khởi động lại…");
     setTimeout(() => location.reload(), 3500);

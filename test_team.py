@@ -166,6 +166,72 @@ team.update()
 assert "v3" in msgs[-1] and "ok" in (dst / "test_team.py").read_text(), msgs
 team.ROOT = real_root
 print("ok update")
+# xuất / nhập: chuyển nguyên hệ thống sang thư mục (máy) khác: dữ liệu, phiên làm việc, đường dẫn đổi theo chỗ mới
+import tarfile, re
+saved = {k: getattr(team, k) for k in ("ROOT", "STATE", "AGENTS", "KB", "UPLOADS", "LOGS", "QUEUE", "REG", "CLAUDE_HOME", "CODEX_HOME", "load")}
+def use(r):
+    team.ROOT, team.STATE, team.AGENTS, team.KB, team.UPLOADS, team.LOGS = r, r / "state", r / "agents", r / "kb", r / "uploads", r / "logs"
+    team.QUEUE, team.REG = r / "state" / "queue", r / "state" / "registry.json"
+    team.load = lambda: json.loads(team.REG.read_text()) if team.REG.exists() else {}  # test trước đã thay load bằng bản giả
+    for d in ("assistant", "state"):
+        (r / d).mkdir(parents=True, exist_ok=True)
+A, B = (TMP / "mayA").resolve(), (TMP / "mayB").resolve()
+team.CLAUDE_HOME, team.CODEX_HOME = TMP / "claude-home", TMP / "codex-home"
+use(A)
+(A / ".env").write_text("TELEGRAM_TOKEN=x\n")
+for rel, text in (("assistant/NOTES.md", "sổ tay"), ("assistant/CLAUDE.md", "quy tắc cũ"), ("state/path", "/bin"), ("agents/van/NOTES.md", f"file ở {A}/agents/van/out/a.docx"),
+                  ("uploads/sent/1/a.pdf", f"%PDF {A}"), ("state/chat.jsonl", json.dumps({"kind": "file", "path": f"{A}/uploads/sent/1/a.pdf"}) + "\n")):
+    (A / rel).parent.mkdir(parents=True, exist_ok=True)
+    (A / rel).write_text(text)
+team.REG.write_text(json.dumps({"main": {"cli": "claude", "session": "S0", "status": "idle", "pid": None},
+                                "van": {"cli": "claude", "session": "S1", "status": "busy", "pid": os.getpid(), "brief": "soạn công văn"},
+                                "cx": {"cli": "codex", "session": "T1", "status": "idle", "pid": None}}))
+sess = team.CLAUDE_HOME / "projects" / team.proj(A / "agents" / "van")
+(sess / "S1" / "subagents").mkdir(parents=True)
+(sess / "S1.jsonl").write_text(json.dumps({"cwd": str(A / "agents" / "van")}) + "\n")
+(sess / "S1" / "subagents" / "x.jsonl").write_text("{}\n")
+(team.CODEX_HOME / "sessions" / "2026" / "12").mkdir(parents=True)
+(team.CODEX_HOME / "sessions" / "2026" / "12" / "rollout-1-T1.jsonl").write_text(json.dumps({"cwd": str(A / "agents" / "cx")}))
+out, n, skipped = team.export_data(TMP / "xuat.tgz")
+names = tarfile.open(out).getnames()
+assert oct(out.stat().st_mode & 0o777) == "0o600" and "data/.env" in names and "data/assistant/NOTES.md" in names, names
+assert "data/assistant/CLAUDE.md" not in names and "data/state/path" not in names  # mã nguồn, file gắn với máy: không mang đi
+assert {"sessions/claude/van/S1.jsonl", "sessions/claude/van/S1/subagents/x.jsonl", "sessions/codex/2026/12/rollout-1-T1.jsonl"} <= set(names), names
+use(B)
+team.CODEX_HOME = TMP / "codex-home-B"
+(B / "agents" / "cu").mkdir(parents=True)
+(B / "agents" / "cu" / "NOTES.md").write_text("dữ liệu cũ của máy B")
+team.REG.write_text(json.dumps({"main": {"cli": "claude", "status": "idle", "pid": None}}))
+with contextlib.redirect_stdout(io.StringIO()) as o:
+    team.import_data(out)
+bk = re.search(r"dự phòng: (\S+)", o.getvalue())
+assert bk and "data/agents/cu/NOTES.md" in tarfile.open(bk.group(1)).getnames(), o.getvalue()  # dữ liệu cũ của máy B được lưu trước khi thay
+Path(bk.group(1)).unlink()
+assert not (B / "agents" / "cu" / "NOTES.md").exists() and (B / "assistant" / "NOTES.md").read_text() == "sổ tay"
+assert str(B) in (B / "agents" / "van" / "NOTES.md").read_text() and str(A) not in (B / "state" / "chat.jsonl").read_text()
+assert (B / "uploads" / "sent" / "1" / "a.pdf").read_text() == f"%PDF {A}"  # file của người dùng giữ nguyên từng byte
+assert (B / ".env").read_text() == "TELEGRAM_TOKEN=x\n" and not (B / "state" / "path").exists()
+nb = team.CLAUDE_HOME / "projects" / team.proj(B / "agents" / "van")
+assert json.loads((nb / "S1.jsonl").read_text())["cwd"] == str(B / "agents" / "van") and (nb / "S1" / "subagents" / "x.jsonl").exists()
+assert str(B) in (team.CODEX_HOME / "sessions" / "2026" / "12" / "rollout-1-T1.jsonl").read_text()
+r = team.load()
+assert r["van"]["status"] == "idle" and r["van"]["pid"] is None and r["van"]["session"] == "S1", r  # tiến trình máy cũ không còn
+note = json.loads(next((team.QUEUE / "main").glob("*.json")).read_text())
+assert note["kind"] == "note" and "van: soạn công văn" in note["text"], note  # việc đang dở lúc xuất: trợ lý được báo
+bad = TMP / "la.tgz"
+with tarfile.open(bad, "w:gz") as t:
+    for nm, data in (("manifest.json", b'{"format": 1, "root": "/x", "created": 0}'), ("data/../../thoat.txt", b"x")):
+        ti = tarfile.TarInfo(nm)
+        ti.size = len(data)
+        t.addfile(ti, io.BytesIO(data))
+try:
+    team.import_data(bad)
+    raise AssertionError("nhập file có đường dẫn thoát ra ngoài")
+except SystemExit as e:
+    assert "mục lạ" in str(e), e
+for k, v in saved.items():
+    setattr(team, k, v)
+print("ok export")
 
 # giao diện web: phải đăng nhập; tin gửi từ web vào hàng đợi trợ lý và hiện trong chat; không tải được file ngoài phạm vi
 import threading, urllib.request, urllib.error
@@ -215,6 +281,18 @@ req = urllib.request.Request(base + "/api/file?path=" + urllib.parse.quote(f1["c
 assert urllib.request.urlopen(req).read().decode() == "nội dung"
 old = team.UPLOADS / "sent" / "cu"; old.mkdir(); os.utime(old, (0, 0))
 assert team.web_copy(TMP / "ngoai" / "bc.txt") and not old.exists()  # bản chép quá 30 ngày tự dọn
+assert team.web_copy(TMP / "ngoai" / "bc.txt") == f1["copy"]  # gửi lại đúng file đó: không nhân thêm bản chép
+(TMP / "ngoai" / "bc.txt").write_text("bản sửa")
+assert team.web_copy(TMP / "ngoai" / "bc.txt") != f1["copy"] and Path(f1["copy"]).read_text() == "nội dung"  # bản sửa: bản mới, tin cũ giữ bản cũ
+# nút Xuất dữ liệu trên web: phải đăng nhập; tải về đúng gói xuất
+team.ROOT, team.CLAUDE_HOME, team.CODEX_HOME = TMP, TMP / "claude-home", TMP / "codex-home"
+assert call("/api/export")[0] == 401
+with urllib.request.urlopen(urllib.request.Request(base + "/api/export", headers={"Cookie": ck})) as r:
+    t = tarfile.open(fileobj=io.BytesIO(r.read()))
+    man = json.loads(t.extractfile("manifest.json").read())
+    assert r.headers["Content-Type"] == "application/gzip" and "data/state/chat.jsonl" in t.getnames(), t.getnames()
+    assert os.geteuid() == 0 or any(x.endswith("khoa.txt") for x in man["skipped"]), man  # file không đọc được: ghi lại, không làm hỏng bản xuất
+team.ROOT, team.CLAUDE_HOME, team.CODEX_HOME = saved["ROOT"], saved["CLAUDE_HOME"], saved["CODEX_HOME"]
 srv.shutdown()
 print("ok web")
 

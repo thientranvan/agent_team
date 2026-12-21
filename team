@@ -13,19 +13,22 @@
   team file PATH ["chú thích"]             gửi file vào chat
   team waitfor "lệnh kiểm tra" [--until REGEX]                  chờ việc bên ngoài, xong là dừng ngay
   team tmux PHIÊN ["nội dung"|-] [--ssh HOST] [--wait]          giao việc cho codex/claude mở trong tmux: tự Enter, kiểm tra đã chạy
+  team log NAME [-n 40]                    quá trình làm việc của agent: lời tự ghi, lệnh đã chạy, lỗi, có mốc giờ
   team start                               bật hệ thống (nếu chưa chạy) rồi mở trang quản trị
   team autostart on|off|status             tự khởi động cùng máy
   team shortcut                            tạo biểu tượng "Agent Team" để bấm
+  team export [FILE]                       xuất toàn bộ dữ liệu (agent, trí nhớ, công việc, chat, file) ra 1 file
+  team import FILE                         khôi phục từ file đó (máy khác cũng được); dữ liệu đang có được lưu dự phòng
 
 Cấu hình: .env (xem .env.example). Trong chat: bàn phím menu, /status /log /stop /reset /help.
 """
-import argparse, fcntl, hashlib, hmac, html, itertools, json, mimetypes, os, plistlib, re, secrets, shlex, shutil, signal
-import socket, subprocess, sys, threading, time, uuid, webbrowser
+import argparse, fcntl, hashlib, hmac, html, io, itertools, json, mimetypes, os, plistlib, re, secrets, shlex, shutil, signal
+import socket, subprocess, sys, tarfile, tempfile, threading, time, uuid, webbrowser
 from datetime import datetime, timedelta
 import urllib.error, urllib.parse, urllib.request
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent
 STATE, LOGS, AGENTS = ROOT / "state", ROOT / "logs", ROOT / "agents"
@@ -525,9 +528,13 @@ def web_copy(p):
         for d in sent.iterdir():  # ponytail: giữ cứng 30 ngày; cần chỉnh thì đưa vào Thiết lập
             if d.stat().st_mtime < time.time() - 30 * 86400:
                 shutil.rmtree(d, ignore_errors=True)
-        dest = sent / str(time.time_ns()) / p.name  # mỗi lần gửi một thư mục riêng: trùng tên không đè nhau
+        data = p.read_bytes()
+        dest = sent / hashlib.sha256(data).hexdigest()[:16] / p.name  # gửi lại đúng file đó: dùng lại bản chép; sửa rồi gửi: bản mới, tin cũ vẫn xem bản cũ
         dest.parent.mkdir(exist_ok=True)
-        return str(shutil.copyfile(p, dest))
+        if not dest.exists():
+            dest.write_bytes(data)
+        os.utime(dest.parent)  # gửi lại thì tính lại hạn 30 ngày
+        return str(dest)
     except OSError as e:
         print(f"[không chép được bản xem trên web: {e}]", file=sys.stderr, flush=True)
         return None
@@ -1819,6 +1826,17 @@ class Web(BaseHTTPRequestHandler):
                 return self.reply(200, p.read_bytes(), ctype, [
                     ("Content-Disposition", f"{'inline' if inline else 'attachment'}; filename*=UTF-8''{urllib.parse.quote(p.name)}"),
                     ("Content-Security-Policy", "sandbox")])  # file do agent tạo không chạy được script trên trang quản lý
+            if u.path == "/api/export":
+                with tempfile.TemporaryDirectory() as d:  # gửi dần từ file: bản xuất vài trăm MB không nạp hết vào bộ nhớ
+                    p = export_data(Path(d) / f"agent-team-{time.strftime('%Y%m%d-%H%M')}.tgz")[0]
+                    self.send_response(200)
+                    for k, v in [("Content-Type", "application/gzip"), ("Content-Length", str(p.stat().st_size)), ("Cache-Control", "no-store"),
+                                 ("Content-Disposition", f"attachment; filename={p.name}"), *SEC]:
+                        self.send_header(k, v)
+                    self.end_headers()
+                    with open(p, "rb") as f:
+                        shutil.copyfileobj(f, self.wfile, 2**20)
+                    return
             fn = GETS.get(u.path)
             self.reply(200, fn(q)) if fn else self.reply(404, {"error": "không có"})
         except (ValueError, KeyError, SystemExit) as e:
@@ -2005,6 +2023,136 @@ def shortcut():
     print(f"đã tạo {d} (tìm 'Agent Team' trong menu ứng dụng)")
 
 
+# ---------- xuất / nhập dữ liệu: chuyển nguyên hệ thống sang máy khác ----------
+CLAUDE_HOME, CODEX_HOME = Path.home() / ".claude", Path(E("CODEX_HOME") or Path.home() / ".codex")
+TOPS = (".env", "state", "assistant", "agents", "kb", "uploads", "logs")
+LOCAL = {"state/path", "state/com.agent-team.plist", "state/gateway.lock", "state/registry.lock"}  # gắn với máy này, không mang đi
+TEXT = {".md", ".json", ".jsonl", ".txt", ".py", ".sh", ".csv"}  # file chữ: khi nhập, đổi đường dẫn thư mục cũ thành mới
+
+def code_files():
+    """File thuộc mã nguồn (cập nhật qua git), không phải dữ liệu: bản xuất cũ không được đè lên quy tắc mới."""
+    r = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z"], capture_output=True, text=True)
+    return set(r.stdout.split("\0")) | {"assistant/CLAUDE.md", "assistant/NGHIEM-NGAT.md", "assistant/catalog.md"}
+
+def data_files():
+    """Dữ liệu của hệ thống (đường dẫn tương đối so với thư mục tool), trừ .env (xử lý riêng)."""
+    code = code_files()
+    for top in (STATE, ROOT / "assistant", AGENTS, KB, UPLOADS, LOGS):
+        for p in sorted(top.rglob("*")):
+            rel = p.relative_to(ROOT).as_posix()
+            if p.is_file() and not p.is_symlink() and rel not in code and rel not in LOCAL and "__pycache__" not in p.parts:
+                yield rel
+
+def proj(path):
+    """Tên thư mục claude lưu phiên của một thư mục làm việc."""
+    return re.sub(r"[^A-Za-z0-9]", "-", str(path))  # ponytail: claude rút gọn tên quá ~200 ký tự; thư mục tool để nông thì không gặp
+
+def sessions(reg):
+    """Phiên làm việc đang dùng của từng agent (trí nhớ ngắn hạn): (file gốc, tên trong gói)."""
+    for n, a in reg.items():
+        sid = a.get("session")
+        if not sid:
+            continue
+        if a.get("cli") == "claude":
+            for f in (CLAUDE_HOME / "projects").glob(f"*/{sid}.jsonl"):  # tìm theo mã phiên: thư mục tool từng đổi chỗ vẫn thấy
+                for p in [f, *sorted(f.with_suffix("").rglob("*"))]:  # kèm thư mục phụ cùng tên (agent con, kết quả công cụ lớn)
+                    if p.is_file():
+                        yield p, f"sessions/claude/{n}/{p.relative_to(f.parent).as_posix()}"
+                break
+        else:
+            for p in (CODEX_HOME / "sessions").rglob(f"rollout-*{sid}.jsonl"):
+                yield p, f"sessions/codex/{p.relative_to(CODEX_HOME / 'sessions').as_posix()}"
+
+def export_data(dest=None):
+    """Đóng gói toàn bộ dữ liệu + phiên làm việc của các agent vào 1 file để khôi phục trên máy khác. Đọc, không sửa gì."""
+    reg = load()
+    dest = Path(dest or Path.home() / f"agent-team-{time.strftime('%Y%m%d-%H%M')}.tgz").expanduser().resolve()
+    files = [(ROOT / rel, "data/" + rel) for rel in data_files()] + list(sessions(reg))
+    if (ROOT / ".env").exists():
+        files.append((ROOT / ".env", "data/.env"))
+    skipped = []
+    with open(dest, "wb") as f:
+        os.chmod(dest, 0o600)  # có token bot, mật khẩu web: chỉ chủ máy đọc được
+        with tarfile.open(fileobj=f, mode="w:gz", compresslevel=6) as tar:
+            for src, name in files:
+                try:
+                    tar.add(str(src), name, recursive=False)
+                except FileNotFoundError:  # tin trong hàng đợi vừa được xử lý xong
+                    pass
+                except PermissionError:  # không đọc được: ghi lại để lúc nhập báo thiếu, không làm hỏng cả bản xuất
+                    skipped.append(name)
+            man = json.dumps({"format": 1, "created": time.time(), "host": socket.gethostname(), "root": str(ROOT), "skipped": skipped,
+                              "busy": {n: a.get("brief") or a.get("task", "") for n, a in reg.items() if busy(a)}}, ensure_ascii=False).encode()
+            info = tarfile.TarInfo("manifest.json")
+            info.size, info.mtime = len(man), int(time.time())
+            tar.addfile(info, io.BytesIO(man))
+    return dest, len(files) - len(skipped), skipped
+
+def import_data(src):
+    """Khôi phục từ file của export_data. Dữ liệu đang có được xuất dự phòng trước, rồi thay bằng dữ liệu trong file."""
+    src = Path(src).expanduser().resolve()
+    if gateway_running():
+        sys.exit("gateway đang chạy: bấm Thoát trên trang quản trị rồi chạy lại lệnh này")
+    if any(busy(a) for a in load().values()):
+        sys.exit("có agent đang làm việc trên máy này: chờ xong hoặc dừng hết rồi mới nhập")
+    code = code_files() | LOCAL
+    try:
+        tar = tarfile.open(src, "r:gz")
+        man = json.loads(tar.extractfile("manifest.json").read())
+    except (OSError, tarfile.TarError, KeyError, ValueError):
+        man = {}
+    if man.get("format") != 1:
+        sys.exit("file không phải bản xuất của team export")
+    with tar:
+        todo = []
+        for m in tar.getmembers():
+            parts = PurePosixPath(m.name).parts
+            if m.name == "manifest.json":
+                continue
+            ok = m.isfile() and len(parts) > 1 and ".." not in parts and not m.name.startswith("/")
+            if ok and parts[0] == "data" and parts[1] in TOPS:
+                if "/".join(parts[1:]) not in code:  # bản xuất từ máy khác/bản cũ: không đè mã nguồn, file gắn với máy
+                    todo.append((m, ROOT.joinpath(*parts[1:]), parts[1] not in ("uploads", "logs")))
+            elif ok and parts[:2] == ("sessions", "claude") and len(parts) > 3 and re.fullmatch(r"[\w-]+", parts[2]):
+                todo.append((m, CLAUDE_HOME / "projects" / proj(adir(parts[2])) / Path(*parts[3:]), True))
+            elif ok and parts[:2] == ("sessions", "codex") and len(parts) > 2:
+                todo.append((m, CODEX_HOME / "sessions" / Path(*parts[2:]), True))
+            else:
+                sys.exit(f"file có mục lạ, không nhập: {m.name}")
+        backup = export_data(src.with_name(f"agent-team-truoc-khi-nhap-{time.strftime('%Y%m%d-%H%M%S')}.tgz"))[0] if REG.exists() else None
+        for rel in list(data_files()):  # thay hẳn, không trộn dữ liệu cũ của máy này với dữ liệu nhập
+            (ROOT / rel).unlink()
+        old, new = man["root"].encode(), str(ROOT).encode()
+        for m, dest, text in todo:
+            data = tar.extractfile(m).read()
+            if text and old != new and dest.suffix in TEXT:
+                data = data.replace(old, new)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+            os.chmod(dest, m.mode & 0o777)
+            os.utime(dest, (m.mtime, m.mtime))
+    with registry() as reg:
+        for a in reg.values():
+            a.update(status="idle", pid=None)  # tiến trình của máy cũ
+    if man.get("busy"):
+        enqueue(MAIN, f"Hệ thống vừa được khôi phục sang máy này từ bản xuất lúc {time.strftime('%d/%m %H:%M', time.localtime(man['created']))}. "
+                      "Lúc xuất, các agent sau đang làm dở, lượt đó bị cắt giữa chừng (phiên làm việc vẫn giữ, giao làm tiếp là nó nhớ): "
+                      + "; ".join(f"{n}: {clip(t, 200)}" for n, t in man["busy"].items()), "gateway", "note", 0, start=False)
+    env = (ROOT / ".env").read_text() if (ROOT / ".env").exists() else ""
+    drive = re.search(r"^DRIVE=(.+)$", env, re.M)
+    warn = [f"bản xuất thiếu file không đọc được lúc xuất: {s}" for s in man.get("skipped", [])]
+    warn += [f"máy này chưa có lệnh {c}: cài và đăng nhập trước khi bật" for c in sorted({a.get("cli") for a in load().values()} - {None})
+            if not shutil.which(c)]
+    if drive and not Path(drive.group(1).strip()).expanduser().exists():
+        warn.append(f"không thấy thư mục Drive {drive.group(1).strip()}: sửa DRIVE trong Thiết lập")
+    print(f"đã nhập {len(todo)} file từ {src.name} (xuất lúc {time.strftime('%d/%m/%Y %H:%M', time.localtime(man['created']))}, máy {man.get('host')})")
+    if backup:
+        print(f"dữ liệu cũ của máy này đã lưu dự phòng: {backup}")
+    for w in warn:
+        print("LƯU Ý: " + w)
+    print("Tiếp theo: tắt hệ thống trên máy cũ (cùng một bot Telegram không chạy được ở 2 máy), rồi chạy ./team start")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -2052,6 +2200,8 @@ def main():
     s = sub.add_parser("log", help="quá trình làm việc của agent: lời tự ghi, lệnh đã chạy, lỗi, có mốc giờ")
     s.add_argument("name")
     s.add_argument("-n", type=int, default=40, help="số dòng gần nhất")
+    sub.add_parser("export", help="xuất toàn bộ dữ liệu ra 1 file").add_argument("file", nargs="?")
+    sub.add_parser("import", help="khôi phục từ file xuất").add_argument("file")
     s = sub.add_parser("file")
     s.add_argument("path")
     s.add_argument("caption", nargs="?", default="")
@@ -2087,6 +2237,13 @@ def main():
         waitfor(a.check, a.until, a.every, a.max)
     elif a.cmd == "tmux":
         tmux_send(a.target, sys.stdin.read() if a.text == "-" else a.text, a.ssh, a.wait)
+    elif a.cmd == "export":
+        path, n, skipped = export_data(a.file)
+        print(f"đã xuất {n} file vào {path} ({path.stat().st_size / 2**20:.0f} MB). File có token bot và mật khẩu: giữ kín.")
+        for s in skipped:
+            print(f"LƯU Ý: không đọc được, không có trong bản xuất: {s}")
+    elif a.cmd == "import":
+        import_data(a.file)
     elif a.cmd == "start":
         start()
     elif a.cmd == "shortcut":

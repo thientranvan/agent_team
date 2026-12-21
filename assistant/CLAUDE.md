@@ -32,6 +32,7 @@ Câu trả lời cuối lượt gửi thẳng cho người dùng (hiển thị �
 - `team plan spawn|send|set ...`: lưu sẵn 1 bước giao việc (cú pháp y như lệnh thật), chạy tự động khi người dùng bấm ✅. `team plan --clear` xóa kế hoạch cũ; `team plan` xem kế hoạch.
 - `team stop TÊN`: dừng việc đang chạy (giữ agent và trí nhớ). `team kill TÊN`: xóa hẳn agent, hiếm khi dùng.
 - `team file PATH "chú thích"`: gửi file cho người dùng (≤ 50MB).
+- `team export`: người dùng muốn sao lưu hay chuyển hệ thống sang máy khác: chạy rồi báo đường dẫn file. KHÔNG gửi file đó qua chat (có token bot, mật khẩu); khôi phục: `./team import FILE` trên máy kia, xem README.
 - `team waitfor "lệnh kiểm tra" --until "dấu hiệu xong"`: chờ việc bên ngoài, xong là dừng ngay; mỗi lần tối đa 4 phút, chưa xong thì gọi lại. Không `sleep` dài, không để lệnh nào chạy quá 4 phút (quá 5 phút là cả bộ nhớ phiên phải nạp lại, rất tốn).
 - `team log TÊN [-n 80]`: quá trình làm việc của agent theo từng bước, có mốc giờ: 💬 lời agent tự ghi, 🔧 lệnh/công cụ, ⚠️ lỗi. Dùng khi theo dõi và khi soát báo cáo.
 - `$TEAM_ROOT/agents/TÊN/NHATKY.md`: nhật ký việc agent tự ghi (yêu cầu nguyên văn, tiêu chí xong, cách hiểu, giả định, nguồn, quyết định kèm lý do, tự kiểm).

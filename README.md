@@ -8,7 +8,7 @@ Mỗi người tự cài trên máy mình, dùng bot và tài khoản Claude/Cod
 
 ## Cần có
 - macOS hoặc Linux, Python 3.9+ (chỉ dùng thư viện chuẩn).
-- [Claude Code](https://claude.com/claude-code) đã đăng nhập. Codex CLI (tùy chọn).
+- [Claude Code](https://claude.com/claude-code) đã đăng nhập. Codex CLI (tùy chọn). Claude/Codex chạy qua router riêng (cấu hình `ANTHROPIC_BASE_URL` trong `~/.claude/settings.json`, `model_provider` trong `~/.codex/config.toml`) vẫn dùng được: tool chỉ gọi lệnh `claude`, `codex`.
 - `install.sh` tự cài thêm (qua Homebrew hoặc apt): `tmux`, LibreOffice (chạy ngầm, dàn trang Word/slide ra PDF), `poppler` (PDF → ảnh để trợ lý nhìn bố cục từng trang), thư viện python-docx, python-pptx, openpyxl.
 
 ## Cài đặt
@@ -32,9 +32,12 @@ Codex dùng model khác thì sửa `CODEX_MODELS` trong `.env` và bảng model 
 ## Dùng
 - Nhắn việc bình thường. Việc mới: trợ lý đề xuất phạm vi, mức chuyên sâu, ai làm, model; bấm ✅ hoặc nhắn sửa.
 - Gửi kèm file, ảnh. Reply vào tin của agent để hỏi/sửa đúng việc đó.
-- Menu: 📊 Trạng thái (bấm tên agent: tiến độ, dừng, đổi model/mức suy nghĩ, xóa), 📜 Tiến độ, ⏹ Dừng việc.
-- Việc chạy lâu: cứ 5 phút tự báo tiến độ (model rẻ tóm tắt, chỉ gọi trợ lý khi có dấu hiệu bất thường; các lần sau chỉ nêu điều mới, không có gì mới thì 1 dòng).
-- Giám sát quá trình: trợ lý giao việc kèm lời bạn nguyên văn và tiêu chí xong; agent ghi cách hiểu, giả định, nguồn, quyết định vào `agents/TÊN/NHATKY.md`, được dặn phản biện và hỏi lại khi lời giao có vấn đề; báo cáo gửi trợ lý tự kèm khối `[QUÁ TRÌNH]` do hệ thống ghi (công cụ đã gọi, file đọc/ghi, web đã mở, lệnh lỗi). Xem từng bước: `./team log TÊN`.
+- Menu: 📊 Trạng thái (bấm tên agent: tiến độ, dừng, đổi model/mức suy nghĩ, xóa), 📜 Tiến độ, ⏹ Dừng việc. Lệnh: `/status`, `/log`, `/stop`, `/reset [tên]` (xóa trí nhớ phiên, sổ tay vẫn giữ), `/web`, `/tin`, `/help`.
+- Trợ lý điều phối và soát, không tự làm: chỉ tự trả lời khi tra nhanh; việc cần tìm web, tải file, soạn/sửa file, ghi dữ liệu, nhắn ra ngoài thì giao agent đúng mảng. Lời giao là yêu cầu của bạn do trợ lý hiểu rồi viết lại cho rõ, không dán nguyên tin nhắn.
+- Việc quen (agent đã làm loại việc đó): lời giao ngắn như nói với đồng nghiệp, agent báo lại 2–5 dòng, trợ lý soát nhanh bằng cách tự lấy mẫu vài mục. Điều bạn dặn thêm cho các lần sau được ghi một lần vào sổ tay của nơi làm việc, không chép vào mọi lời giao.
+- Việc mới: trợ lý giao kèm tiêu chí xong (TC1, TC2...); agent ghi cách hiểu, giả định, nguồn, quyết định vào `agents/TÊN/NHATKY.md`, được dặn phản biện và hỏi lại khi lời giao có vấn đề, tự kiểm theo từng tiêu chí.
+- Mọi báo cáo gửi trợ lý tự kèm khối `[QUÁ TRÌNH]` do hệ thống ghi (công cụ đã gọi, file đọc/ghi, web đã mở, lệnh lỗi), không qua lời agent. Xem từng bước: `./team log TÊN`.
+- Việc chạy lâu: cứ 5 phút tự báo tiến độ vào chat (model rẻ tóm tắt; các lần sau chỉ nêu điều mới, không có gì mới thì 1 dòng). Agent đứng im 15 phút thì trợ lý được gọi vào xem.
 - 🛡 Chế độ nghiêm ngặt (mặc định tắt): với việc pháp lý, tiền bạc, hệ trọng, trợ lý hỏi kèm nút 🛡. Bấm thì việc đó được duyệt kế hoạch trước khi làm, soát sau từng chặng và có agent khác họ model soát độc lập. Tốn rất nhiều thời gian và token; bấm ✅ là làm bình thường.
 - Chốt chặn: CLI im lặng quá `IDLE_TIMEOUT` (mặc định 15 phút) thì coi là treo và dừng lượt; `TASK_TIMEOUT` là mốc tối đa cho một lượt. Bị dừng vẫn giữ trí nhớ phiên, trợ lý được báo lý do để cho làm tiếp.
 - Tiết kiệm token: bộ nhớ phiên của agent claude vượt `COMPACT_AT` (mặc định 100 nghìn token) thì tự nén sau lượt, vẫn giữ mạch việc; mỗi lần chờ việc bên ngoài (`team waitfor`, `team tmux --wait`) tối đa 4 phút để không phải nạp lại bộ nhớ phiên.
@@ -42,11 +45,17 @@ Codex dùng model khác thì sửa `CODEX_MODELS` trong `.env` và bảng model 
 ## Giao diện web
 Mở `http://127.0.0.1:8765` trên máy chạy tool, hoặc nhắn `/web` cho bot để nhận link có sẵn đăng nhập. Mật khẩu: `WEB_PASSWORD` trong `.env`, bỏ trống thì tự sinh ở `state/web_password`.
 - Đội agent: trạng thái từng agent, đổi model / mức suy nghĩ / tên / icon, giao việc trực tiếp, tiến độ, file sản phẩm, sổ tay, dừng, xóa trí nhớ, xóa agent, tạo agent mới.
-- Trò chuyện: giống hệt chat Telegram và đồng bộ hai chiều (tin nhắn, nút bấm, file; kéo thả file để gửi).
+- Phòng điều hành: mỗi agent một bàn; đang làm thì sáng và động đậy, rảnh thì ngủ. Agent trao đổi với nhau hay nhắn vào chat thì có chấm sáng bay và tia điện, kèm âm thanh ngắn (nút 🔊/🔇 trên thanh trên cùng để tắt).
+- Trò chuyện: giống hệt chat Telegram và đồng bộ hai chiều (tin nhắn, nút bấm, file; kéo thả file để gửi). File agent gửi từ ngoài thư mục tool (Drive, Desktop...) được chép một bản vào `uploads/sent/` để xem trên web, giữ 30 ngày.
 - Tổng quan: phiên bản, kết nối Telegram, mức dùng token và chi phí, kế hoạch chờ xác nhận, kiểm tra cập nhật, khởi động lại, dừng mọi việc.
 - Nhật ký gateway và từng agent. Thiết lập: sửa `.env` ngay trên web. Nút Thoát: tắt hẳn hệ thống.
 
 Mặc định chỉ mở được trên chính máy đó. Muốn mở từ điện thoại/máy khác cùng mạng: đặt `WEB_HOST=0.0.0.0`. Web chạy HTTP thường, mật khẩu đi không mã hóa, nên chỉ làm vậy trong mạng tin cậy. Mở từ xa qua Internet thì dùng Tailscale, đừng mở cổng ra Internet.
+
+## Chuyển sang máy khác, sao lưu
+1. Máy cũ: `./team export` (hoặc trang quản trị → Thiết lập → ⬇ Xuất dữ liệu). Ra 1 file `agent-team-NGÀY-GIỜ.tgz` gồm mọi agent, sổ tay, nhật ký việc, sổ việc của trợ lý, lịch sử chat, file, kho chung, `.env`, và bộ nhớ phiên đang dùng của từng agent (agent nhớ việc đang dở). File có token bot, mật khẩu: giữ kín, đừng gửi qua chat.
+2. Máy mới: cài tool như trên, cài và đăng nhập `claude`/`codex`, bấm Thoát nếu hệ thống đã tự bật, rồi `./team import agent-team-....tgz`. Đường dẫn thư mục tool cũ trong dữ liệu tự đổi sang chỗ mới; dữ liệu đang có trên máy mới được xuất dự phòng trước khi thay.
+3. Tắt hệ thống ở máy cũ (một bot Telegram không chạy được ở 2 máy), rồi `./team start` ở máy mới. Drive ở máy mới nằm chỗ khác thì sửa `DRIVE` trong Thiết lập.
 
 ## Cấu trúc
 | Đường dẫn | Nội dung |
@@ -56,7 +65,7 @@ Mặc định chỉ mở được trên chính máy đó. Muốn mở từ đi�
 | `assistant/CLAUDE.md` | quy tắc của trợ lý; `catalog.md` danh mục agent mẫu; `NGHIEM-NGAT.md` quy trình chế độ nghiêm ngặt (bật mới đọc); `NOTES.md` sổ tay trợ lý tự ghi |
 | `agents/TÊN/` | agent: `out/` sản phẩm, `NOTES.md` sổ tay, `NHATKY.md` nhật ký việc |
 | `kb/` | kho chung: tài liệu tra cứu, mẫu (`templates/`), script dùng lại |
-| `uploads/` | file người dùng gửi qua chat |
+| `uploads/` | file người dùng gửi qua chat; `sent/` bản chép để xem trên web file agent gửi (tự xóa sau 30 ngày) |
 | `state/`, `logs/` | trạng thái và nhật ký (không sửa tay) |
 
 **Trợ lý chủ động:** như một thư ký riêng, trợ lý tự:
