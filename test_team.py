@@ -32,7 +32,7 @@ assert team.due(seen, W - 1) == [] and team.due(seen, W + 1) == ["slide"] and te
 assert team.due(seen, 2 * W + 2) == ["slide"]
 assert team.fmt({"from": "gateway", "kind": "watch", "text": "x"}).startswith("[THEO DÕI")
 assert team.fmt({"from": "gateway", "kind": "note", "text": "x"}).startswith("[GHI CHÚ HỆ THỐNG")
-# tóm tắt rẻ gửi thẳng người dùng; chỉ đánh thức trợ lý khi có dòng CẦN XEM
+# tóm tắt rẻ gửi thẳng người dùng; trợ lý chỉ bị đánh thức khi agent đứng im 3 lần báo liền, không theo nhận xét của model rẻ
 real_run, real_say, real_enq, real_prog = team.subprocess.run, team.say, team.enqueue, team.progress
 said, sent = [], []
 team.say = lambda text, buttons=None, edit=None: said.append(text)
@@ -47,13 +47,17 @@ assert "Đang làm: b" in said[-1] and sent == [] and "Còn lại" in asked[-1] 
 logs.append("việc 2")  # có hành động mới: lần sau chỉ nêu điều mới so với tin trước
 fake_model("• Đang làm: ngủ\nCẦN XEM: chờ lâu")
 team.report_progress("slide")
-assert "CẦN XEM" not in said[-1] and sent == [("main", "watch")], (said, sent)
+assert sent == [] and "CẦN XEM" not in asked[-1], (said, sent)  # model rẻ có nói gì cũng không đánh thức trợ lý
 assert "Đang làm: b" in asked[-1] and "điều MỚI" in asked[-1], asked[-1]
 team.report_progress("slide")  # không có hành động mới: 1 dòng, không gọi model
-assert len(asked) == 2 and "chưa có gì mới" in said[-1] and len(sent) == 1, (asked, said)
+assert len(asked) == 2 and "chưa có gì mới" in said[-1] and sent == [], (asked, said)
 team.ALERTED.clear()
-team.report_progress("slide")  # im 2 lần liền: báo trợ lý xem
-assert len(asked) == 2 and len(sent) == 2, sent
+team.report_progress("slide")  # im 2 lần liền: chưa báo
+assert sent == [], sent
+team.report_progress("slide")  # im 3 lần liền (15 phút): báo trợ lý xem
+assert len(asked) == 2 and sent == [("main", "watch")], sent
+team.report_progress("slide")  # cùng việc: 30 phút mới báo lại
+assert len(sent) == 1, sent
 team.subprocess.run, team.say, team.enqueue, team.progress = real_run, real_say, real_enq, real_prog
 print("ok watch")
 
@@ -89,6 +93,14 @@ with contextlib.redirect_stdout(io.StringIO()):
         assert False, "phải báo quá giờ"
     except SystemExit:
         pass
+old_max, team.WAIT_MAX = team.WAIT_MAX, 0  # --max lớn hơn mức chuẩn bị ghìm lại
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        team.waitfor("python3 -c 'import time; print(time.time())'", every=0, limit=600)
+    raise AssertionError("waitfor không ghìm --max")
+except SystemExit:
+    pass
+team.WAIT_MAX = old_max
 print("ok waitfor")
 
 # token/chi phí: claude ở dòng result, codex ở turn.completed
@@ -97,6 +109,11 @@ team.usage('{"type":"result","total_cost_usd":0.5,"usage":{"input_tokens":10,"ca
 team.usage('{"type":"turn.completed","usage":{"input_tokens":100,"output_tokens":20}}', acc)
 team.usage("rác", acc)
 assert acc == {"tok": 1135, "usd": 0.5}, acc
+team.usage('{"type":"result","total_cost_usd":0.6,"usage":{}}', acc)  # 2 dòng result trong 1 lượt: số cộng dồn, lấy số cuối chứ không cộng
+assert acc["usd"] == 0.6, acc
+# sự kiện permission_denied của claude có message là chuỗi: không được vấp (từng làm hủy oan cả lượt)
+team.trace('{"type":"system","subtype":"permission_denied","tool_name":"Bash","message":"Dangerous rm"}', {"n": {}, "ids": {}, "read": {}, "write": {}, "web": {}, "fail": []})
+team.usage('{"type":"assistant","message":"chuỗi"}', acc)
 calls.clear()
 team.enqueue = lambda to, text, frm, kind, hops, start=True: calls.append((to, kind)) or True
 team.route("slide", ["main"], "xong", "xong", 0, 75, {"tok": 85000, "usd": 0.42})
@@ -266,8 +283,7 @@ assert team.turn_cost({"session": "S", "sess_usd": 9.0}, "S", 9.25) == 0.25
 assert team.turn_cost({"session": "S", "sess_usd": 9.0}, "T", 0.4) == 0.4 and team.turn_cost({}, "S", 1.5) == 1.5
 a = {"since": 100}
 assert team.alert_once("x", a, 1000) and not team.alert_once("x", a, 2000) and team.alert_once("x", a, 2900)
-assert team.alert_once("x", {"since": 200}, 2901, "QPAN")  # việc mới: báo ngay
-assert team.seen_issue("x", {"since": 200}) == "QPAN" and team.seen_issue("x", {"since": 300}) == ""  # đã xem → tóm tắt không báo lại
+assert team.alert_once("x", {"since": 200}, 2901)  # việc mới: báo ngay
 # bộ nhớ phiên: đo ở lần gọi model gần nhất; vượt ngưỡng thì nén ngay sau lượt, vẫn phiên đó, chi phí nén tính phần tăng
 acc = {"tok": 0, "usd": 0.0}
 team.usage('{"type":"assistant","message":{"usage":{"input_tokens":5,"cache_creation_input_tokens":10,"cache_read_input_tokens":100}}}', acc)
@@ -289,6 +305,14 @@ team.run_agent("big")
 r = team.load()["big"]
 assert [c[1:] for c in calls] == [(False, "S"), (True, "S")] and calls[1][0] == "/compact", calls
 assert abs(r["usd"] - 1.5) < 1e-9 and r["sess_usd"] == 1.5 and r["status"] == "idle" and r["session"] == "S", r
+# lượt không có dòng result (bị dừng, lỗi): không xóa tổng của phiên, kẻo lượt sau cộng lại cả phiên
+team.REG.write_text(json.dumps({"big": {"cli": "claude", "role": "r", "session": "S", "sess_usd": 9.0, "usd": 9.0,
+                                        "status": "busy", "pid": os.getpid()}}))
+(team.QUEUE / "big" / "1.json").write_text(json.dumps({"from": "user", "text": "việc", "kind": "task", "hops": 0}))
+team.turn = lambda name, a, prompt, hops, slash=False: ("", "lỗi", "S", {"tok": 0, "usd": 0.0, "ctx": 0})
+team.run_agent("big")
+r = team.load()["big"]
+assert r["usd"] == 9.0 and r["sess_usd"] == 9.0, r
 team.load, team.turn, team.route = real_load, real_turn, real_route
 print("ok cost")
 
@@ -347,6 +371,12 @@ team.REG.write_text(json.dumps({"cut": {"cli": "claude", "role": "r", "session":
 fake_load, team.load = team.load, lambda: json.loads(team.REG.read_text())
 with contextlib.redirect_stderr(io.StringIO()):
     res = team.turn("cut", team.load()["cut"], "việc", 0)
+    # CLI chặn một lệnh (sự kiện permission_denied, message là chuỗi) rồi làm tiếp: lượt phải chạy tới kết quả, không bị hủy
+    (fake / "claude").write_text("#!/bin/sh\ncat >/dev/null\necho '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"S9\"}'\n"
+                                 "echo '{\"type\":\"system\",\"subtype\":\"permission_denied\",\"tool_name\":\"Bash\",\"message\":\"Dangerous rm\"}'\n"
+                                 "echo '{\"type\":\"result\",\"result\":\"ổn\",\"session_id\":\"S9\",\"total_cost_usd\":0.1,\"usage\":{}}'\n")
+    res2 = team.turn("cut", team.load()["cut"], "việc", 0)
+assert res2[:3] == ("ổn", "xong", "S9") and res2[3]["usd"] == 0.1, res2
 team.load = fake_load
 os.environ["PATH"] = os.environ["PATH"].split(os.pathsep, 1)[1]
 cut = json.loads(team.REG.read_text())["cut"]
