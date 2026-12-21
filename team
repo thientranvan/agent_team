@@ -45,8 +45,9 @@ E = os.environ.get
 TOKEN, CHAT_ID = E("TELEGRAM_TOKEN", ""), E("CHAT_ID", "")
 ALLOWED = {int(x) for x in re.findall(r"-?\d+", E("ALLOWED_USERS", ""))}
 MAX_AGENTS = int(E("MAX_AGENTS", "8"))
-TASK_TIMEOUT = int(E("TASK_TIMEOUT", "3600"))
+TASK_TIMEOUT = int(E("TASK_TIMEOUT", "21600"))  # chốt chặn cuối, 6 giờ; treo thì IDLE_TIMEOUT dừng sớm hơn nhiều
 ASSISTANT_TIMEOUT = int(E("ASSISTANT_TIMEOUT", "900"))
+IDLE_TIMEOUT = int(E("IDLE_TIMEOUT", "900"))  # CLI không ra sự kiện nào suốt chừng này giây = treo, dừng lượt; 0 = tắt (lúc khỏe, im lặng dài nhất đo được: 45 giây)
 MAX_HOPS = int(E("MAX_HOPS", "20"))  # chặn 2 agent nhắn qua lại vô tận
 WATCH_MINUTES = float(E("WATCH_MINUTES", "5"))  # agent chạy lâu: mỗi chừng này phút tự báo tiến độ; 0 = tắt
 SUMMARY_MODEL = E("SUMMARY_MODEL", "haiku")  # model rẻ tóm tắt tiến độ, không qua phiên trợ lý
@@ -65,6 +66,10 @@ MODELS = {"claude": ["haiku", "sonnet", "opus", "fable"],  # nút chọn nhanh t
           "codex": E("CODEX_MODELS", "gpt-6.1-sol,gpt-6.3-astra").split(",")}
 DEFAULTS = {"claude": ("opus", "high"), "codex": ("gpt-6.1-sol", "medium")}  # khi chưa ai chọn: luôn hiện model/effort cụ thể
 CONFIRM = "[CHỜ XÁC NHẬN]"  # trợ lý kết thúc đề xuất bằng dòng này → hiện nút Đồng ý / Hủy
+STRICT = "[NGHIÊM NGẶT?]"  # trợ lý thêm dòng này vào đề xuất việc pháp lý/tiền bạc/hệ trọng → thêm nút 🛡 (mặc định tắt)
+STRICT_NOTE = ("\n\n🛡 <b>Chế độ nghiêm ngặt</b> (tùy chọn, riêng cho việc này): duyệt kế hoạch trước khi làm, soát sau từng chặng, "
+               "thêm một agent khác họ model soát độc lập. <b>Tốn rất nhiều thời gian và token</b> so với làm bình thường; "
+               "chỉ nên bật khi sai là hậu quả lớn (pháp lý, tiền bạc).")
 LOG_MAX = 10 * 2**20
 CHATLOG, CHAT_MAX = STATE / "chat.jsonl", 5 * 2**20  # toàn bộ cuộc chat, giao diện web đọc để hiện giống hệt Telegram
 WEB_HOST, WEB_PORT = E("WEB_HOST", "127.0.0.1"), int(E("WEB_PORT", "8765"))  # 0.0.0.0 = mở cho mạng LAN; cổng 0 = tắt web
@@ -92,6 +97,21 @@ Mỗi lượt bạn nhận các mục [VIỆC TỪ ...], [BÁO CÁO TỪ ...] ho
 - Giao việc cho codex/claude đang mở trong tmux (máy này hoặc server): dùng `team tmux 0:0 "nội dung" --ssh host --wait` (tự dán, Enter, kiểm tra đã chạy, chờ xong rồi in màn hình; nội dung dài/nhiều dấu nháy thì truyền `-` và đưa qua stdin). Chỉ chờ phiên đang chạy: `team tmux 0:0 --ssh host --wait`. Không tự send-keys rồi sleep.
 - Làm kỹ đến khi đạt chất lượng, đúng trọng tâm: ưu tiên phần quan trọng và nguồn chính thống, không lan man.
 
+## Nhận việc: hiểu đúng, phản biện, ghi nhật ký
+Áp dụng cho việc mới được giao kèm tiêu chí xong (TC1, TC2...) hoặc ước trên ~5 phút. Câu hỏi, việc vặt, sửa theo danh sách lỗi: làm luôn, bỏ qua nhật ký.
+- Mở một mục trong NHATKY.md (cùng thư mục) TRƯỚC khi làm, bổ sung trong lúc làm; người giao việc sẽ đọc để soát. Ghi đủ 7 dòng theo mẫu, dòng nào không có gì thì ghi "không":
+  `### ngày giờ · tên việc`
+  - Yêu cầu (nguyên văn): chép nguyên lời người dùng được trích trong «...»; không có thì chép nguyên câu giao việc chính. Không tóm tắt lại.
+  - Tiêu chí xong: chép các tiêu chí TC1, TC2... người giao đưa; không có thì tự viết 3–6 tiêu chí kiểm được.
+  - Hiểu việc: bạn hiểu việc là gì; giả định đang dùng; điểm thấy sai, thiếu, mâu thuẫn trong lời giao, hoặc cách làm tốt hơn.
+  - Kế hoạch và nguồn: các bước; tài liệu, nguồn sẽ dựa vào.
+  - Quyết định: mỗi lựa chọn đáng kể 1 dòng, ghi ngay lúc quyết: chọn gì, vì sao, dựa vào đâu.
+  - Tự kiểm: từng tiêu chí đạt/chưa, bằng chứng (file, trang, lệnh, nguồn đã đối chiếu).
+  - Còn mở: điểm chưa chắc, phần chưa làm.
+  Giữ 3 việc gần nhất, mỗi việc tối đa ~30 dòng. Làm tiếp việc cũ mà không nhớ rõ thì đọc lại mục đó.
+- Phản biện: lời giao có điểm sai, mâu thuẫn, thiếu, hoặc có cách tốt hơn thì nói ra, đừng lặng lẽ làm theo. Đoán sai sẽ hỏng việc hoặc khó hoàn tác (ghi/xóa dữ liệu thật, chọn nhầm văn bản hay đối tượng): DỪNG, hỏi người giao, kèm phương án bạn đề nghị. Còn lại: chọn giả định hợp lý nhất, ghi vào nhật ký, làm tiếp và nêu giả định trong báo cáo.
+- Giữ nguyên văn: lời người dùng, số liệu, trích dẫn, tên riêng, điều khoản khi chuyển cho agent/AI khác hoặc đưa vào báo cáo phải chép nguyên, không diễn đạt lại.
+
 ## Sổ tay và kho chung (đỡ làm lại từ đầu, đỡ tốn token)
 - NOTES.md (cùng thư mục, claude tự nạp ở trên; codex hãy `cat NOTES.md` trước khi làm) là sổ tay lâu dài của bạn: sở thích người dùng, vị trí file hay dùng, quy ước, bài học, nguồn tin cậy. Mỗi việc mới có thể bắt đầu bằng phiên mới, nên điều gì cần nhớ phải ghi vào đây. Xong mỗi việc, cập nhật ngắn gọn (tối đa ~80 dòng, xóa ý không còn đúng).
 - Kho chung {kb}: trước khi tra cứu hay làm từ đầu, xem đã có tài liệu, mẫu (templates/), script dùng lại chưa. Làm ra thứ dùng lại được (kết quả tra cứu có nguồn + ngày, mẫu slide/Word, script) thì lưu vào đó với tên rõ nghĩa, và thêm 1 dòng mô tả vào {kb}/README.md.
@@ -99,16 +119,16 @@ Mỗi lượt bạn nhận các mục [VIỆC TỪ ...], [BÁO CÁO TỪ ...] ho
 ## Trao đổi
 - Câu trả lời cuối lượt TỰ ĐỘNG gửi về người giao việc. Không cần `team send` ngược lại.
 - Cần agent khác giúp: `team list` xem ai phụ trách gì, rồi `team send TÊN "câu hỏi/việc"`. Trả lời của họ đến ở lượt sau dạng [BÁO CÁO TỪ TÊN]. Gửi xong mà chưa làm tiếp được thì kết thúc lượt bằng đúng một dòng: (im lặng)
-- Thiếu thông tin quan trọng thì hỏi trong câu trả lời, đừng đoán.
 - Nhận yêu cầu sửa: sửa HẾT các điểm, tự kiểm tra lại trước khi báo.
 - Sản phẩm Word/slide/Excel: trước khi báo, `soffice --headless --convert-to pdf --outdir /tmp/qa-{name} FILE` rồi xem ảnh trang (`pdftoppm -png -r 60`) để tự sửa chữ tràn, bảng lệch, vỡ bố cục.
 
 - Trước khi báo: tự lấy mẫu vài mục (số liệu, trích dẫn, bản ghi đã nhập/sửa) đối chiếu lại với nguồn gốc. Điểm nào chưa chắc mà tự làm rõ được thì làm rõ luôn, đừng để người khác hỏi lại.
 
-Câu trả lời cuối lượt (người dùng đọc trên điện thoại, tối đa ~8 dòng, tiếng Việt, được dùng **đậm** và gạch đầu dòng):
+Câu trả lời cuối lượt (người dùng đọc trên điện thoại, tối đa ~12 dòng, tiếng Việt, được dùng **đậm** và gạch đầu dòng):
 - Đã làm gì / đã sửa gì (theo số thứ tự điểm được yêu cầu nếu có).
 - Đường dẫn tuyệt đối file kết quả.
-- **Tự kiểm tra:** đã kiểm gì, bằng cách nào (vd "đối chiếu 5 mục với ảnh gốc: khớp"); điểm nào chưa kiểm được.
+- **Tự kiểm tra:** theo từng tiêu chí xong: TC1 ✅ / ⚠️ / ❌ kèm bằng chứng ngắn (vd "đối chiếu 5 mục với ảnh gốc: khớp"); tiêu chí nào chưa kiểm được thì ghi rõ, không viết "đạt" khi chưa kiểm.
+- **Giả định / phản biện:** giả định đã dùng; điểm trong lời giao bạn thấy chưa ổn (nếu có).
 - Điểm chưa chắc hoặc câu hỏi (nếu có).
 """
 SUMMARY = """Bạn viết tin tiến độ về một agent AI cho người dùng đọc trên điện thoại.
@@ -119,7 +139,9 @@ Hành động gần nhất (cũ → mới, đầu dòng là [giờ]):
 {log}
 
 {form}
-Nếu agent đang ngủ/chờ lâu, lặp đi lặp lại một việc, gặp lỗi liên tục hoặc làm lệch yêu cầu thì thêm dòng cuối: CẦN XEM: <lý do ngắn>"""
+Trước khi viết, tự trả lời thầm 5 câu (không in ra): 1) Việc được giao đã xong mà agent vẫn chưa dừng? 2) Có lặp lại cùng một hành động từ 3 lần trở lên mà kết quả không đổi? 3) So với lần báo trước có tiến thêm bước nào không? 4) Hành động có đúng việc được giao, hay đang làm thứ ngoài yêu cầu? 5) Có lỗi (dòng ⚠️) lặp lại mà chưa xử lý được?
+Chờ bằng `team waitfor` hoặc `team tmux --wait` nhiều lần liền là chờ bình thường, không tính là lặp.
+Câu nào cho thấy bất thường thì thêm dòng cuối: CẦN XEM: <lý do ngắn, kèm dấu hiệu thấy trong nhật ký>"""
 FIRST = """Trả lời tiếng Việt dễ hiểu, không thuật ngữ kỹ thuật, đúng 3 dòng:
 • Đã xong: ...
 • Đang làm: ...
@@ -162,6 +184,7 @@ KEYBOARD = {"keyboard": [[{"text": "📊 Trạng thái"}, {"text": "📜 Tiến 
             "resize_keyboard": True, "is_persistent": True}
 HELP = ("<b>Cách dùng</b>\n"
         "• Nhắn bình thường để giao việc. Việc mới: trợ lý đề xuất phạm vi, mức chuyên sâu, ai làm; bạn bấm ✅ hoặc nhắn sửa.\n"
+        "• Việc pháp lý, tiền bạc, hệ trọng: trợ lý hỏi có bật 🛡 chế độ nghiêm ngặt không (kỹ hơn nhiều, tốn nhiều thời gian và token).\n"
         "• Gửi được file, ảnh kèm lời nhắn.\n"
         "• Reply vào tin của agent để hỏi/sửa đúng việc đó.\n"
         "• 📊 Trạng thái → bấm tên agent để xem tiến độ, dừng, đổi model, mức suy nghĩ, xóa.\n"
@@ -368,9 +391,9 @@ def adir(name):
 def write_role(name, role):
     d = adir(name)
     (d / "out").mkdir(parents=True, exist_ok=True)
-    notes = d / "NOTES.md"
-    if not notes.exists():
-        notes.write_text(f"# Sổ tay của agent {name}\n")
+    for f, head in (("NOTES.md", "Sổ tay"), ("NHATKY.md", "Nhật ký việc")):  # nhật ký việc: người giao đọc để soát quá trình
+        if not (d / f).exists():
+            (d / f).write_text(f"# {head} của agent {name}\n")
     md_ = WORKER.format(name=name, role=role, out=d / "out", drive=E("DRIVE", "(chưa cấu hình)"), kb=KB)
     for f in ("CLAUDE.md", "AGENTS.md"):  # claude đọc CLAUDE.md, codex đọc AGENTS.md
         (d / f).write_text(md_)
@@ -634,18 +657,31 @@ def card(n):
     return text, kb
 
 
-def progress(name, n=10):
-    """Vài hành động gần nhất của agent, đọc từ log (chữ thường)."""
+def errline(content, n=160):
+    """Kết quả lỗi của công cụ (chuỗi hoặc danh sách khối chữ) → 1 dòng ngắn."""
+    if isinstance(content, list):
+        content = " ".join(x.get("text", "") for x in content if isinstance(x, dict))
+    return " ".join(str(content or "").split())[:n]
+
+
+def progress(name, n=10, width=200):
+    """Vài hành động gần nhất của agent, đọc từ log (chữ thường). Các bước giống hệt liền nhau (vd chờ lặp lại) gộp thành 1 dòng ×N."""
     f = LOGS / f"{name}.log"
     if not f.exists():
         return "chưa có nhật ký"
     with open(f, "rb") as fh:
         fh.seek(max(0, f.stat().st_size - 300_000))
         tail = fh.read().decode("utf-8", "replace").splitlines()
-    out = []
+    out = []  # [giờ, nội dung, số lần]
+
+    def add(at, text):
+        if out and out[-1][1] == text:
+            out[-1][2] += 1
+        else:
+            out.append([at, text, 1])
     for line in tail:
         if line.startswith("===== "):
-            out.append("—— " + line.strip("= "))
+            add("", "—— " + line.strip("= "))
             continue
         try:
             ev = json.loads(line)
@@ -654,22 +690,28 @@ def progress(name, n=10):
         if not isinstance(ev, dict):
             continue
         at = time.strftime("[%H:%M] ", time.localtime(ev["_t"])) if "_t" in ev else ""
+        cs = (ev.get("message") or {}).get("content")
+        cs = [c for c in cs if isinstance(c, dict)] if isinstance(cs, list) else []
         if ev.get("type") == "assistant":  # claude
-            for c in (ev.get("message") or {}).get("content", []):
+            for c in cs:
                 if c.get("type") == "text":
-                    out.append(at + "💬 " + c["text"])
+                    add(at, "💬 " + c.get("text", ""))
                 elif c.get("type") == "tool_use":
                     i = c.get("input") or {}
                     what = (i.get("description") or i.get("query") or i.get("url") or i.get("command")
                             or i.get("file_path") or i.get("prompt") or "")
-                    out.append(f"{at}🔧 {c.get('name')}: {what}")
+                    add(at, f"🔧 {c.get('name')}: {what}"[:220])
+        elif ev.get("type") == "user":  # claude: công cụ báo lỗi
+            for c in cs:
+                if c.get("type") == "tool_result" and c.get("is_error"):
+                    add(at, "⚠️ " + errline(c.get("content")))
         elif ev.get("type") == "item.completed":  # codex
             it = ev.get("item") or {}
             if it.get("type") == "agent_message":
-                out.append(at + "💬 " + it.get("text", ""))
+                add(at, "💬 " + it.get("text", ""))
             elif it.get("type") == "command_execution":
-                out.append(at + "🔧 " + it.get("command", ""))
-    return "\n".join(s.replace("\n", " ")[:200] for s in out[-n:]) or "(trống)"
+                add(at, "🔧 " + it.get("command", "")[:220] + (f" ⚠️ exit {it['exit_code']}" if it.get("exit_code") else ""))
+    return "\n".join((at + text.replace("\n", " "))[:width] + (f" ×{k}" if k > 1 else "") for at, text, k in out[-n:]) or "(trống)"
 
 
 def show_progress(name):
@@ -688,6 +730,8 @@ def parse(line, result, session):
     t = ev.get("type")
     if t == "result":  # claude
         return ev.get("result") or result, ev.get("session_id") or session
+    if t == "system" and ev.get("subtype") == "init":  # claude báo mã phiên ngay đầu lượt
+        return result, ev.get("session_id") or session
     if t == "thread.started":  # codex
         return result, ev.get("thread_id") or session
     item = ev.get("item") or {}
@@ -714,6 +758,68 @@ def usage(line, acc):
         acc["usd"] += ev.get("total_cost_usd") or 0
     elif ev.get("type") == "turn.completed":
         acc["tok"] += (u.get("input_tokens") or 0) + (u.get("output_tokens") or 0)
+
+
+def trace(line, tr):
+    """Ghi quá trình thật của lượt, không qua model: công cụ đã gọi, file đọc/ghi, trang web, lệnh lỗi."""
+    try:
+        ev = json.loads(line)
+    except ValueError:
+        return
+    if not isinstance(ev, dict):
+        return
+    cs = (ev.get("message") or {}).get("content")
+    cs = [c for c in cs if isinstance(c, dict)] if isinstance(cs, list) else []
+    n = tr["n"]
+    if ev.get("type") == "assistant":  # claude
+        for c in cs:
+            if c.get("type") != "tool_use":
+                continue
+            i, tool = c.get("input") or {}, c.get("name") or "?"
+            n[tool] = n.get(tool, 0) + 1
+            tr["ids"][c.get("id")] = i.get("description") or i.get("command") or i.get("file_path") or i.get("url") or tool
+            kind = {"Read": "read", "Write": "write", "Edit": "write", "WebFetch": "web"}.get(tool)
+            if kind:
+                tr[kind][i.get("file_path") or i.get("url")] = 1
+    elif ev.get("type") == "user":  # claude: kết quả công cụ
+        tr["fail"] += [f"{first_line(str(tr['ids'].get(c.get('tool_use_id'), '?')), 70)} → {errline(c.get('content'), 90)}"
+                       for c in cs if c.get("type") == "tool_result" and c.get("is_error")]
+    elif ev.get("type") == "item.completed":  # codex
+        it = ev.get("item") or {}
+        k = it.get("type")
+        if k == "command_execution":
+            n["lệnh"] = n.get("lệnh", 0) + 1
+            if it.get("exit_code"):
+                tr["fail"].append(f"{first_line(it.get('command', ''), 70)} → exit {it['exit_code']} {errline(it.get('aggregated_output'), 70)}")
+        elif k == "file_change":
+            for ch in it.get("changes") or []:
+                tr["write"][ch.get("path")] = 1
+        elif k == "web_search":
+            n["tìm web"] = n.get("tìm web", 0) + 1
+
+
+def digest(name, tr, since):
+    """Khối [QUÁ TRÌNH] đính kèm báo cáo gửi người giao việc: thấy agent thực sự đã làm gì, không chỉ lời agent kể."""
+    def ls(d, k=6):
+        v = [str(x).replace(str(Path.home()), "~") for x in d if x]
+        return ", ".join(v[:k]) + (f" … (+{len(v) - k})" if len(v) > k else "")
+    out = ["Công cụ đã gọi: " + (", ".join(f"{k} {v}" for k, v in tr["n"].items()) or "không có")]
+    if tr["fail"]:
+        out.append(f"Lệnh lỗi ({len(tr['fail'])}): " + "; ".join(tr["fail"][:4]))
+    for key, head in (("read", "Đọc file"), ("write", "Ghi/sửa file"), ("web", "Mở web")):
+        if tr[key]:
+            out.append(f"{head}: {ls(tr[key])}")
+    d = adir(name)
+    try:  # sản phẩm thật sự thay đổi trong lượt (kể cả ghi bằng lệnh shell)
+        new = [f.relative_to(d) for f in sorted((d / "out").rglob("*")) if f.is_file() and f.stat().st_mtime >= since]
+    except OSError:
+        new = []
+    if new:
+        out.append("File mới/sửa trong out/: " + ls(new))
+    nk = d / "NHATKY.md"
+    wrote = nk.exists() and nk.stat().st_mtime >= since
+    return ("\n\n[QUÁ TRÌNH · hệ thống ghi từ nhật ký máy, không phải lời agent]\n" + "\n".join("• " + clip(x, 400) for x in out)
+            + f"\nNhật ký việc của agent: {nk if wrote else 'lượt này agent KHÔNG ghi'} · từng bước: team log {name}")
 
 
 def fmt(m):
@@ -744,32 +850,46 @@ def turn(name, a, prompt, hops, slash=False):
     print(f"\n===== {datetime.now():%d/%m/%Y %H:%M:%S} {'NÉN BỘ NHỚ PHIÊN' if slash else 'LƯỢT MỚI'} ({setting(a)}{'' if sid else ', phiên mới'})\n{prompt}\n", file=sys.stderr, flush=True)
     env = dict(os.environ, TEAM_AGENT=name, TEAM_HOPS=str(hops))
     limit = ASSISTANT_TIMEOUT if name == MAIN else TASK_TIMEOUT
-    result, status, timed_out, acc = "", "xong", [], {"tok": 0, "usd": 0.0, "ctx": 0}
+    result, status, timed_out, known = "", "xong", [], sid
+    acc = {"tok": 0, "usd": 0.0, "ctx": 0, "tr": {"n": {}, "ids": {}, "read": {}, "write": {}, "web": {}, "fail": []}}
     try:
         p = CUR["p"] = subprocess.Popen(cmd, cwd=adir(name), env=env, stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, text=True, start_new_session=True)
 
-        def on_timeout():
-            timed_out.append(1)
-            try:
-                os.killpg(p.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-        timer = threading.Timer(limit, on_timeout)
-        timer.daemon = True
-        timer.start()
+        t0, beat = time.time(), [time.time()]
+
+        def guard():  # 2 chốt chặn (đều giữ phiên, người giao được báo lý do): CLI im lặng quá lâu = treo; chạy quá mốc tuyệt đối (0 = tắt)
+            while p.poll() is None:
+                time.sleep(1)
+                now = time.time()
+                why = (f"quá giờ {limit}s" if limit and now - t0 > limit else
+                       f"treo, không có hoạt động nào suốt {IDLE_TIMEOUT}s" if IDLE_TIMEOUT and now - beat[0] > IDLE_TIMEOUT else "")
+                if why:
+                    timed_out.append(why)
+                    try:
+                        os.killpg(p.pid, signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
+                    return
+        threading.Thread(target=guard, daemon=True).start()
         p.stdin.write(prompt)
         p.stdin.close()
         for line in p.stdout:
+            beat[0] = time.time()
             # đóng dấu giờ vào từng sự kiện: nhật ký/tiến độ biết việc làm lúc nào
             sys.stderr.write(f'{{"_t":{time.time():.0f},' + line[1:] if line.startswith('{"') else line)
             sys.stderr.flush()
             result, sid = parse(line, result, sid)
+            if sid != known:  # ghi mã phiên ngay khi biết: lượt bị dừng/quá giờ thì lượt sau vẫn nối đúng phiên, agent không quên việc đang dở
+                known = sid
+                with registry() as reg:
+                    if name in reg:
+                        reg[name].update(session=sid, sess_usd=0.0)
             usage(line, acc)
+            trace(line, acc["tr"])
         p.wait()
-        timer.cancel()
         if timed_out:
-            status = f"quá giờ {limit}s"
+            status = timed_out[0]
         elif p.returncode:
             status = f"lỗi exit {p.returncode}"
     except Exception as e:
@@ -784,8 +904,10 @@ def route(name, owners, result, status, hops, secs, acc=None):
     if "user" in owners:  # trả lời thẳng người dùng: hiện đầy đủ
         head = "" if name == MAIN and ok else f"💬 {who(name)}" + ("" if ok else f" ⚠️ {esc(status)}") + "\n"
         offer = OFFER.search(result) if name == MAIN else None
-        if CONFIRM in result:  # đề xuất việc mới: kèm nút xác nhận
-            say(head + md(clip(result.replace(CONFIRM, ""), 3500)), [[btn("✅ Đồng ý, làm đi", "ok"), btn("❌ Hủy", "no")]])
+        if CONFIRM in result:  # đề xuất việc mới: kèm nút xác nhận; trợ lý thấy việc hệ trọng thì thêm nút nghiêm ngặt
+            strict = name == MAIN and STRICT in result
+            say(head + md(clip(result.replace(CONFIRM, "").replace(STRICT, ""), 3500)) + (STRICT_NOTE if strict else ""),
+                [[btn("✅ Đồng ý, làm đi", "ok"), btn("❌ Hủy", "no")]] + ([[btn("🛡 Đồng ý, làm nghiêm ngặt", "strict")]] if strict else []))
         elif offer:  # tin chủ động có n đề xuất: nút duyệt từng cái
             n = int(offer.group(1))
             nums = [btn(f"✅ {i}", f"do:{i}") for i in range(1, n + 1)] if n > 1 else []
@@ -797,12 +919,14 @@ def route(name, owners, result, status, hops, secs, acc=None):
         dur = f"{int(secs // 60)} phút" if secs >= 60 else f"{int(secs)} giây"
         cost = f" · {spent(acc['tok'], acc['usd'])}" if acc and acc["tok"] else ""
         say(f"{'✅' if ok else '⚠️'} {who(name)} {esc(status)} · {dur}{cost}\n{quote(result)}")
+    seen = digest(name, acc["tr"], time.time() - secs) if acc and acc.get("tr") and name != MAIN else ""
+    note = "" if ok else f"[Lượt của {name} kết thúc bất thường: {status}. Phiên làm việc của agent vẫn giữ: gửi yêu cầu làm tiếp là nó nhớ việc đang dở.]\n"
     for o in owners:
         if o == "user":
             continue
         if hops + 1 > MAX_HOPS:
             sysmsg(f"dừng chuỗi {name} → {label(o)}: quá {MAX_HOPS} lượt trao đổi")
-        elif not enqueue(o, result, name, "report", hops + 1):
+        elif not enqueue(o, note + result + seen, name, "report", hops + 1):
             sysmsg(f"{o} không còn, kết quả của {name} không gửi được")
 
 
@@ -934,9 +1058,13 @@ def on_button(data, mid):
         say(f"👤 <i>{esc(label_)}</i>")
         to_main(f"Người dùng bấm «{label_}» dưới tin đề xuất của bạn:\n«{clip(plain(text), 1500)}»")
         return "Đã ghi nhận"
-    elif cmd in ("ok", "no"):  # trả lời đề xuất của trợ lý; bỏ nút để không bấm 2 lần
+    elif cmd in ("ok", "no", "strict"):  # trả lời đề xuất của trợ lý; bỏ nút để không bấm 2 lần
         set_markup(mid, [])
-        if cmd == "no":
+        if cmd == "strict":  # kế hoạch giao 1 lần đã lưu không dùng: trợ lý tự giao theo từng chặng
+            say("👤 <i>🛡 Đồng ý, làm nghiêm ngặt</i>")
+            to_main("Đồng ý phương án vừa đề xuất và BẬT CHẾ ĐỘ NGHIÊM NGẶT cho riêng việc này (đã biết là tốn nhiều thời gian "
+                    f"và token). Đọc {ROOT / 'assistant' / 'NGHIEM-NGAT.md'} rồi làm đúng quy trình trong đó.")
+        elif cmd == "no":
             PLAN.unlink(missing_ok=True)
             enqueue(MAIN, "Người dùng đã hủy đề xuất vừa rồi.", "gateway", "note", 0, start=False)
             say("👤 <i>❌ Hủy</i>")
@@ -1091,6 +1219,7 @@ def report_progress(n):
         say(f"⏳ {who(n, a)} · {mins} phút\n{md(text)}")
     if need and alert_once(n, a, time.time(), need):
         enqueue(MAIN, f"{n} ({label(n, a)}) đang làm {mins} phút, có dấu hiệu cần xem: {need}\n"
+                      f"Việc được giao: {clip(a.get('brief') or a.get('task', ''), 400)}\n"
                       f"Hành động gần nhất:\n{progress(n, 15)}", "gateway", "watch", 0)
 
 
@@ -1328,8 +1457,9 @@ SETTINGS = [  # (khóa .env, nhãn, nhóm, mặc định, bí mật)
     ("WEB_PORT", "Cổng (0 = tắt web)", "Giao diện web", "8765", False),
     ("DRIVE", "Thư mục Google Drive", "Agent", "~/Library/CloudStorage", False),
     ("MAX_AGENTS", "Số agent tối đa", "Agent", "8", False),
-    ("TASK_TIMEOUT", "Giây tối đa cho 1 lượt agent", "Agent", "3600", False),
+    ("TASK_TIMEOUT", "Giây tối đa cho 1 lượt agent (0 = không giới hạn)", "Agent", "21600", False),
     ("ASSISTANT_TIMEOUT", "Giây tối đa cho 1 lượt trợ lý", "Agent", "900", False),
+    ("IDLE_TIMEOUT", "Dừng lượt khi CLI im lặng quá (giây, 0 = tắt)", "Agent", "900", False),
     ("AGENT_TOOLS", "Công cụ của agent (default = đủ bộ, tốn token hơn)", "Agent",
      "Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch", False),
     ("CODEX_MODELS", "Model codex hiện trên menu", "Agent", "gpt-6.1-sol,gpt-6.3-astra", False),
@@ -1342,7 +1472,7 @@ SETTINGS = [  # (khóa .env, nhãn, nhóm, mặc định, bí mật)
     ("RECAP_AT", "Giờ tổng kết tối, Chủ nhật tổng kết tuần (trống = tắt)", "Trợ lý chủ động", "21:00", False),
     ("QUIET", "Giờ im lặng, không nhắc việc (vd 22-8)", "Trợ lý chủ động", "22-8", False),
 ]
-NUMERIC = {"MAX_AGENTS", "TASK_TIMEOUT", "ASSISTANT_TIMEOUT", "WATCH_MINUTES", "MAIN_RESET_HOURS", "COMPACT_AT", "UPDATE_HOURS", "WEB_PORT"}
+NUMERIC = {"MAX_AGENTS", "TASK_TIMEOUT", "ASSISTANT_TIMEOUT", "IDLE_TIMEOUT", "WATCH_MINUTES", "MAIN_RESET_HOURS", "COMPACT_AT", "UPDATE_HOURS", "WEB_PORT"}
 
 
 def web_password():
@@ -1890,6 +2020,9 @@ def main():
     s.add_argument("text", nargs="?", help="nội dung giao; - = đọc stdin; bỏ trống = chỉ chờ/xem")
     s.add_argument("--ssh", help="máy chủ chạy tmux")
     s.add_argument("--wait", action="store_true", help="chờ chạy xong rồi in màn hình")
+    s = sub.add_parser("log", help="quá trình làm việc của agent: lời tự ghi, lệnh đã chạy, lỗi, có mốc giờ")
+    s.add_argument("name")
+    s.add_argument("-n", type=int, default=40, help="số dòng gần nhất")
     s = sub.add_parser("file")
     s.add_argument("path")
     s.add_argument("caption", nargs="?", default="")
@@ -1919,6 +2052,8 @@ def main():
         say(f"💬 {who(ME)}: {md(a.text)}" if ME != "user" else md(a.text))
     elif a.cmd == "file":
         send_file(a.path, a.caption)
+    elif a.cmd == "log":
+        print(progress(a.name, a.n, 500))
     elif a.cmd == "waitfor":
         waitfor(a.check, a.until, a.every, a.max)
     elif a.cmd == "tmux":

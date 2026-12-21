@@ -34,6 +34,9 @@ Codex dùng model khác thì sửa `CODEX_MODELS` trong `.env` và bảng model 
 - Gửi kèm file, ảnh. Reply vào tin của agent để hỏi/sửa đúng việc đó.
 - Menu: 📊 Trạng thái (bấm tên agent: tiến độ, dừng, đổi model/mức suy nghĩ, xóa), 📜 Tiến độ, ⏹ Dừng việc.
 - Việc chạy lâu: cứ 5 phút tự báo tiến độ (model rẻ tóm tắt, chỉ gọi trợ lý khi có dấu hiệu bất thường; các lần sau chỉ nêu điều mới, không có gì mới thì 1 dòng).
+- Giám sát quá trình: trợ lý giao việc kèm lời bạn nguyên văn và tiêu chí xong; agent ghi cách hiểu, giả định, nguồn, quyết định vào `agents/TÊN/NHATKY.md`, được dặn phản biện và hỏi lại khi lời giao có vấn đề; báo cáo gửi trợ lý tự kèm khối `[QUÁ TRÌNH]` do hệ thống ghi (công cụ đã gọi, file đọc/ghi, web đã mở, lệnh lỗi). Xem từng bước: `./team log TÊN`.
+- 🛡 Chế độ nghiêm ngặt (mặc định tắt): với việc pháp lý, tiền bạc, hệ trọng, trợ lý hỏi kèm nút 🛡. Bấm thì việc đó được duyệt kế hoạch trước khi làm, soát sau từng chặng và có agent khác họ model soát độc lập. Tốn rất nhiều thời gian và token; bấm ✅ là làm bình thường.
+- Chốt chặn: CLI im lặng quá `IDLE_TIMEOUT` (mặc định 15 phút) thì coi là treo và dừng lượt; `TASK_TIMEOUT` là mốc tối đa cho một lượt. Bị dừng vẫn giữ trí nhớ phiên, trợ lý được báo lý do để cho làm tiếp.
 - Tiết kiệm token: bộ nhớ phiên của agent claude vượt `COMPACT_AT` (mặc định 100 nghìn token) thì tự nén sau lượt, vẫn giữ mạch việc; mỗi lần chờ việc bên ngoài (`team waitfor`, `team tmux --wait`) tối đa 4 phút để không phải nạp lại bộ nhớ phiên.
 
 ## Giao diện web
@@ -50,8 +53,8 @@ Mặc định chỉ mở được trên chính máy đó. Muốn mở từ đi�
 |---|---|
 | `team` | toàn bộ hệ thống (gateway, lệnh, runner, máy chủ web) |
 | `web.html` | giao diện web quản lý |
-| `assistant/CLAUDE.md` | quy tắc của trợ lý; `catalog.md` danh mục agent mẫu; `NOTES.md` sổ tay trợ lý tự ghi |
-| `agents/TÊN/` | agent: `out/` sản phẩm, `NOTES.md` sổ tay |
+| `assistant/CLAUDE.md` | quy tắc của trợ lý; `catalog.md` danh mục agent mẫu; `NGHIEM-NGAT.md` quy trình chế độ nghiêm ngặt (bật mới đọc); `NOTES.md` sổ tay trợ lý tự ghi |
+| `agents/TÊN/` | agent: `out/` sản phẩm, `NOTES.md` sổ tay, `NHATKY.md` nhật ký việc |
 | `kb/` | kho chung: tài liệu tra cứu, mẫu (`templates/`), script dùng lại |
 | `uploads/` | file người dùng gửi qua chat |
 | `state/`, `logs/` | trạng thái và nhật ký (không sửa tay) |

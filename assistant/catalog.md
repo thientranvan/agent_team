@@ -10,6 +10,7 @@ Khi cần tạo agent cho một mảng dưới đây, dùng đúng tên, icon, t
 | nghien-cuu | 🔎 | Nghiên cứu | claude | sonnet · high | Tìm hiểu, tổng hợp nhiều nguồn có trích dẫn |
 | code | 💻 | Lập trình | codex | gpt-6.3-astra · high | Viết, sửa script, phần mềm, tự động hóa |
 | review | 🧐 | Soát lỗi | codex | gpt-6.3-astra · high | Soát chéo sản phẩm của agent claude |
+| review-claude | 🔍 | Soát lỗi (Claude) | claude | opus · high | Soát chéo sản phẩm của agent codex |
 | dich | 🌐 | Dịch thuật | claude | sonnet · medium | Dịch tài liệu, giữ định dạng |
 | tai-chinh | 💰 | Tài chính | codex | gpt-6.1-sol · high | Kế toán, dự toán, thuế |
 | hinh-anh | 🖼️ | Hình ảnh | claude | sonnet · high | Xử lý ảnh, sơ đồ, infographic |

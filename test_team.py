@@ -73,6 +73,7 @@ team.say = lambda text, buttons=None, edit=None: calls.append((text, buttons))
 team.say_md = lambda text, head="": calls.append((text, None))
 team.route("main", ["user"], "📋 Đề xuất\n• Phạm vi: x\n[CHỜ XÁC NHẬN]", "xong", 0, 5)
 assert calls and calls[0][1][0][0]["callback_data"] == "ok" and "CHỜ XÁC NHẬN" not in calls[0][0], calls
+assert len(calls[0][1]) == 1 and "nghiêm ngặt" not in calls[0][0].lower(), calls  # mặc định không có nút nghiêm ngặt
 calls.clear()
 team.route("main", ["user"], "Xong.", "xong", 0, 5)
 assert calls == [("Xong.", None)], calls
@@ -234,13 +235,14 @@ team.route("main", ["user"], "☀️ Điểm tin\n1. Việc A\n2. Việc B\n[Đ�
 text, kb = shown[-1]
 assert "[ĐỀ XUẤT" not in text and [b["callback_data"] for r in kb for b in r] == ["do:1", "do:2", "do:all", "do:later"], shown
 team.chatlog(kind="bot", mid=42, html=text, buttons=kb)
-team.tg, sent = (lambda *a, **k: {}), []
+team.tg, sent, real_to_main = (lambda *a, **k: {}), [], team.to_main
 team.to_main = lambda t: sent.append(t)
 team.on_button("do:2", 42)
 assert "«✅ 2»" in sent[-1] and "Việc B" in sent[-1], sent
 assert [b["callback_data"] for r in team.logged(42)[1] for b in r] == ["do:1", "do:all", "do:later"]  # bấm rồi thì mất nút đó
 team.on_button("do:1", 42)
 assert team.logged(42)[1] == []  # hết đề xuất lẻ: bỏ hết nút
+team.to_main = real_to_main
 print("ok pulse")
 
 # chi phí: claude báo cộng dồn cả phiên → mỗi lượt chỉ tính phần tăng; cảnh báo cùng việc không đánh thức trợ lý liên tục
@@ -285,6 +287,90 @@ w = team.Stamped(buf)
 w.write("a\nb"); w.write("c\n")
 assert team.re.fullmatch(r"(\[\d\d/\d\d \d\d:\d\d:\d\d\] (a|bc)\n){2}", buf.getvalue()), buf.getvalue()
 print("ok time")
+
+# quá trình làm việc: hệ thống tự ghi công cụ đã gọi, file, lệnh lỗi rồi đính kèm báo cáo gửi người giao (không hiện trong chat)
+ev = ['{"type":"assistant","message":{"content":[{"type":"text","text":"xem thư mục"},{"type":"tool_use","id":"t1","name":"Bash",'
+      '"input":{"command":"ls /x","description":"Liệt kê"}},{"type":"tool_use","id":"t2","name":"Read","input":{"file_path":"/a/goc.pdf"}}]}}',
+      '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"Exit code 1\\nls: /x: No such file"}]}}',
+      '{"type":"user","message":{"content":"chữ thường"}}',
+      '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t3","name":"Write","input":{"file_path":"/a/out/kq.docx"}},'
+      '{"type":"tool_use","id":"t4","name":"WebFetch","input":{"url":"https://vd.vn/tt55"}}]}}',
+      '{"type":"item.completed","item":{"type":"command_execution","command":"make","exit_code":2,"aggregated_output":"hỏng"}}',
+      '{"type":"item.completed","item":{"type":"file_change","changes":[{"path":"/a/b.py","kind":"add"}]}}', 'rác', '42']
+tr = {"n": {}, "ids": {}, "read": {}, "write": {}, "web": {}, "fail": []}
+for line in ev:
+    team.trace(line, tr)
+assert tr["n"] == {"Bash": 1, "Read": 1, "Write": 1, "WebFetch": 1, "lệnh": 1} and len(tr["fail"]) == 2, tr
+assert tr["fail"][0].startswith("Liệt kê → Exit code 1") and "exit 2 hỏng" in tr["fail"][1] and list(tr["write"]) == ["/a/out/kq.docx", "/a/b.py"], tr
+out = team.AGENTS / "slide" / "out"
+out.mkdir(parents=True, exist_ok=True)
+(out / "kq.pptx").write_text("x")
+d = team.digest("slide", tr, team.time.time() - 60)
+assert all(x in d for x in ("[QUÁ TRÌNH", "Lệnh lỗi (2)", "Đọc file: /a/goc.pdf", "https://vd.vn/tt55", "out/kq.pptx", "agent KHÔNG ghi", "team log slide")), d
+(team.AGENTS / "slide" / "NHATKY.md").write_text("### việc\n")
+assert "slide/NHATKY.md" in team.digest("slide", tr, team.time.time() - 60)  # lượt này có ghi nhật ký: đưa đường dẫn
+assert "kq.pptx" not in team.digest("slide", tr, team.time.time() + 60)  # file có từ trước lượt: không tính
+chat, got = [], []
+team.say = lambda text, buttons=None, edit=None, log=True: chat.append((text, buttons))
+team.enqueue = lambda to, text, frm, kind, hops, start=True: got.append((to, text)) or True
+team.route("slide", ["main"], "Đã xong", "xong", 0, 60, {"tok": 1, "usd": 0, "tr": tr})
+assert got[-1][1].startswith("Đã xong") and "[QUÁ TRÌNH" in got[-1][1] and "[QUÁ TRÌNH" not in chat[-1][0], (got, chat)
+team.route("main", ["slide"], "Trả lời", "xong", 0, 5, {"tok": 1, "usd": 0, "tr": tr})
+assert got[-1] == ("slide", "Trả lời"), got  # trợ lý trả lời agent: không kèm
+team.route("slide", ["main"], "(không có kết quả)", "quá giờ 3600s", 0, 3600, {"tok": 1, "usd": 0})
+assert "quá giờ 3600s" in got[-1][1] and "vẫn giữ" in got[-1][1], got[-1]  # người giao biết vì sao lượt hỏng, không phải đoán
+# mã phiên ghi ngay đầu lượt: lượt bị dừng/quá giờ (chưa có kết quả) thì lượt sau vẫn nối đúng phiên
+assert team.parse('{"type":"system","subtype":"init","session_id":"S9"}', "", None) == ("", "S9")
+fake = TMP / "bin"
+fake.mkdir()
+(fake / "claude").write_text("#!/bin/sh\ncat >/dev/null\necho '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"S9\"}'\nexit 3\n")
+(fake / "claude").chmod(0o755)
+os.environ["PATH"] = f"{fake}{os.pathsep}{os.environ['PATH']}"
+(team.AGENTS / "cut").mkdir(parents=True, exist_ok=True)
+team.REG.write_text(json.dumps({"cut": {"cli": "claude", "role": "r", "session": None, "sess_usd": 2.0, "status": "busy", "pid": os.getpid()}}))
+fake_load, team.load = team.load, lambda: json.loads(team.REG.read_text())
+with contextlib.redirect_stderr(io.StringIO()):
+    res = team.turn("cut", team.load()["cut"], "việc", 0)
+team.load = fake_load
+os.environ["PATH"] = os.environ["PATH"].split(os.pathsep, 1)[1]
+cut = json.loads(team.REG.read_text())["cut"]
+assert res[:3] == ("", "lỗi exit 3", "S9") and cut["session"] == "S9" and cut["sess_usd"] == 0, (res, cut)
+# CLI treo (không ra sự kiện nào): dừng sớm theo IDLE_TIMEOUT, không chờ hết mốc tuyệt đối; đang có hoạt động thì không dừng
+(fake / "claude").write_text("#!/bin/sh\ncat >/dev/null\necho '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"S9\"}'\n"
+                             "[ -f beat ] && for i in 1 2 3 4 5 6; do sleep 0.5; echo '{\"type\":\"tool_progress\"}'; done && exit 0\nsleep 30\n")
+os.environ["PATH"] = f"{fake}{os.pathsep}{os.environ['PATH']}"
+team.load, idle, team.IDLE_TIMEOUT = (lambda: json.loads(team.REG.read_text())), team.IDLE_TIMEOUT, 1
+t0 = team.time.time()
+with contextlib.redirect_stderr(io.StringIO()):
+    hung = team.turn("cut", team.load()["cut"], "việc", 0)
+    (team.AGENTS / "cut" / "beat").write_text("")
+    alive = team.turn("cut", team.load()["cut"], "việc", 0)
+team.load, team.IDLE_TIMEOUT = fake_load, idle
+os.environ["PATH"] = os.environ["PATH"].split(os.pathsep, 1)[1]
+assert hung[1].startswith("treo") and hung[2] == "S9" and alive[1] == "xong" and team.time.time() - t0 < 15, (hung, alive)
+(team.LOGS / "p.log").write_text("\n".join(ev[:2] + ev[4:5] * 3) + "\n")  # team log: lời agent, lệnh, lỗi; bước lặp gộp ×N
+assert team.progress("p", 40, 500).splitlines() == ["💬 xem thư mục", "🔧 Bash: Liệt kê", "🔧 Read: /a/goc.pdf",
+                                                    "⚠️ Exit code 1 ls: /x: No such file", "🔧 make ⚠️ exit 2 ×3"], team.progress("p", 40, 500)
+print("ok process")
+
+# chế độ nghiêm ngặt (mặc định tắt): chỉ khi trợ lý đánh dấu mới có nút 🛡 kèm cảnh báo tốn kém; bấm thì bỏ kế hoạch giao 1 lần, báo trợ lý
+team.route("main", ["user"], "📋 Đề xuất\n• Phạm vi: x\n• Nghiêm ngặt? hồ sơ thuế\n[NGHIÊM NGẶT?]\n[CHỜ XÁC NHẬN]", "xong", 0, 5)
+text, kb = chat[-1]
+assert [b["callback_data"] for r in kb for b in r] == ["ok", "no", "strict"] and "[NGHIÊM NGẶT?]" not in text, chat[-1]
+assert "Tốn rất nhiều thời gian và token" in text and "hồ sơ thuế" in text, text
+team.route("slide", ["user"], "x\n[NGHIÊM NGẶT?]\n[CHỜ XÁC NHẬN]", "xong", 0, 5)
+assert [b["callback_data"] for r in chat[-1][1] for b in r] == ["ok", "no"]  # chỉ trợ lý được đề nghị bật
+team.PLAN.write_text('[["send", "slide", "x"]]')
+with contextlib.redirect_stdout(io.StringIO()):
+    assert team.on_button("strict", 7) == "Đã ghi nhận"
+assert not team.PLAN.exists() and got[-1][0] == "main" and "NGHIÊM NGẶT" in got[-1][1] and "NGHIEM-NGAT.md" in got[-1][1], got[-1]
+team.say, team.enqueue = real_say, real_enq
+assert all(x in team.WORKER for x in ("NHATKY.md", "Tiêu chí xong")) and "NGHIÊM NGẶT" not in team.WORKER  # tắt thì agent không tốn token cho nó
+rules = Path(__file__).with_name("assistant")
+if rules.exists():  # quy tắc của trợ lý phải dùng đúng dấu hiệu mà mã nhận; quy trình nghiêm ngặt nằm ở file riêng, bật mới đọc
+    assert all(x in (rules / "CLAUDE.md").read_text() for x in (team.STRICT, team.CONFIRM, "team log", "NHATKY.md", "NGHIEM-NGAT.md"))
+    assert all(x in (rules / "NGHIEM-NGAT.md").read_text() for x in ("CHẶNG 1: KẾ HOẠCH", "CHẶNG 2: LÀM", "[SOÁT ĐỘC LẬP]"))
+print("ok strict")
 
 # tmux: dán, Enter riêng, thấy chạy mới báo đã gửi; đang chạy thì không gửi chồng; --wait chờ xong rồi in màn hình
 import contextlib, io, shutil, subprocess
