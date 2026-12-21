@@ -1277,9 +1277,15 @@ def serve():
             print(f"không mở được giao diện web cổng {WEB_PORT}: {e}", flush=True)
     if UPDATE_HOURS:
         threading.Thread(target=update_loop, daemon=True).start()
-    if sys.platform == "darwin" and not E("TEAM_AWAKE"):  # máy không người trông: không ngủ khi gateway còn chạy (lúc cắm điện)
-        os.environ["TEAM_AWAKE"] = "1"  # nạp lại code (execv) không bật thêm caffeinate
-        subprocess.Popen(["caffeinate", "-is", "-w", str(os.getpid())])
+    if not E("TEAM_AWAKE"):  # giữ máy thức chỉ khi gateway còn chạy; thoát thì máy ngủ lại bình thường (không đổi thiết lập hệ thống)
+        os.environ["TEAM_AWAKE"] = "1"  # nạp lại code (execv) không bật thêm lần nữa
+        pid = str(os.getpid())
+        try:
+            subprocess.Popen(["caffeinate", "-is", "-w", pid] if MAC else
+                             ["systemd-inhibit", "--what=sleep:idle", "--who=Agent Team", "--why=agent đang chạy",
+                              "tail", "--pid=" + pid, "-f", "/dev/null"], stdin=subprocess.DEVNULL)
+        except OSError:
+            pass  # máy không có lệnh giữ thức: bỏ qua
     off_f = STATE / "offset"
     offset = int(off_f.read_text()) if off_f.exists() else 0
     src, mtime = ROOT / "team", (ROOT / "team").stat().st_mtime

@@ -17,7 +17,7 @@ Mỗi người tự cài trên máy mình, dùng bot và tài khoản Claude/Cod
 2. `./install.sh` → tạo `.env`. Điền `TELEGRAM_TOKEN`, `DRIVE`.
 3. `./team serve`, nhắn thử cho bot. Log in ra `bỏ qua: chat_id=… user_id=…`. Điền 2 số vào `CHAT_ID`, `ALLOWED_USERS`. Ctrl+C.
 4. `./install.sh --autostart` và **ngồi cạnh đến hết**: cài xong là bỏ máy đó, nên mọi quyền phải xin ngay lúc này.
-   - Chống ngủ, tự bật lại sau mất điện (nhập mật khẩu máy).
+   - Bộ cài không đổi thiết lập nguồn của máy: gateway đang chạy thì tự giữ máy thức, thoát thì máy ngủ lại bình thường. Máy cài bằng bản cũ (đã bị tắt ngủ): trả lại bằng `sudo pmset -a sleep 10 disksleep 10` (macOS) hoặc `sudo systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target` (Linux).
    - macOS: cấp **Full Disk Access** cho Terminal và Python (script mở sẵn đúng trang Cài đặt, chọn sẵn file trong Finder). Xong thì thoát hẳn Terminal, mở lại, chạy lại lệnh.
    - Chạy thử LibreOffice, claude, codex để mọi hộp thoại (Keychain...) hiện ra lúc còn người bấm.
    - Gateway tự chạy nền, tự bật lại khi khởi động máy.

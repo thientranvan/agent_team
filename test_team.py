@@ -198,6 +198,8 @@ if team.MAC:
     assert pl["ProgramArguments"][-1] == "serve" and pl["KeepAlive"] == {"SuccessfulExit": False} and pl["RunAtLoad"], pl
 else:
     assert "Restart=on-failure" in f.read_text() and "KillMode=process" in f.read_text()
+src = Path(__file__).with_name("install.sh").read_text()  # bộ cài không được đổi thiết lập ngủ của máy
+assert "pmset" not in src and "systemctl mask" not in src
 print("ok service")
 
 # trợ lý chủ động: điểm tin, tổng kết, nhắc việc đúng hẹn, mỗi thứ đúng 1 lần; nút duyệt từng đề xuất

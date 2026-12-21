@@ -36,8 +36,7 @@ fi
 
 echo "== Quyền và cấu hình cho máy chạy không người trông =="
 if [ "$(uname)" = Darwin ]; then
-  echo "Chống ngủ, tự bật lại sau mất điện (nhập mật khẩu máy):"
-  sudo pmset -a sleep 0 disksleep 0 autorestart 1 || echo "(bỏ qua; gateway vẫn tự giữ máy thức khi cắm điện)"
+  # Không đổi thiết lập nguồn của máy: gateway tự giữ máy thức khi đang chạy (caffeinate), thoát thì máy ngủ lại bình thường.
   # Full Disk Access: đọc Drive, Desktop, Documents, Downloads... không bao giờ hỏi lại.
   # Cấp cho Terminal (khi chạy bằng tmux) và Python (khi tự khởi động); mọi tiến trình con (claude, codex, soffice) dùng chung quyền.
   APP=$(python3 -c 'import os, sys; a = os.path.join(sys.base_prefix, "Resources", "Python.app"); print(a if os.path.isdir(a) else os.path.realpath(sys.executable))')
@@ -64,8 +63,6 @@ for p in sys.argv[1:]:
   elif ! defaults read /Library/Preferences/com.apple.loginwindow autoLoginUser >/dev/null 2>&1; then
     echo "LƯU Ý: bật Cài đặt > Người dùng & Nhóm > Tự động đăng nhập, để khởi động lại xong bot tự chạy."
   fi
-elif command -v systemctl >/dev/null 2>&1; then
-  sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target || echo "(bỏ qua chống ngủ)"
 fi
 # Chạy thử mọi thứ agent sẽ dùng, để hộp thoại hỏi quyền (nếu có) hiện ra lúc còn người bấm
 echo "Chạy thử (macOS hỏi Keychain thì chọn Luôn cho phép)..."
