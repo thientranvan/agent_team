@@ -567,3 +567,21 @@ if shutil.which("tmux"):
     finally:
         subprocess.run(["tmux", "kill-server"])
     print("ok tmux")
+
+# chốt 📌: người dùng chọn model/effort bằng tay thì trợ lý giao việc kèm --model/--effort không ghi đè được; --auto bỏ chốt
+team.load = lambda: json.loads(team.REG.read_text())
+team.REG.write_text(json.dumps({"slide": {"cli": "claude", "role": "slide", "model": "sonnet", "effort": "low", "status": "idle"}}))
+real_say, real_enq = team.say, team.enqueue
+team.say, team.enqueue = (lambda *a, **k: None), (lambda *a, **k: True)
+with contextlib.redirect_stdout(io.StringIO()) as out:
+    team.set_agent("slide", effort="xhigh", pin=True)  # bấm nút effort trên web/Telegram
+    team.send("slide", "làm slide", model="opus", effort="low")
+a = team.load()["slide"]
+assert (a["model"], a["effort"], a["pin"]) == ("opus", "xhigh", ["effort"]), a  # model chưa chốt: trợ lý vẫn đổi được
+assert "Bỏ qua --effort" in out.getvalue() and "📌" in team.setting(a), out.getvalue()
+team.set_agent("slide", pin=False)
+with contextlib.redirect_stdout(io.StringIO()):
+    team.send("slide", "làm tiếp", effort="medium")
+assert team.load()["slide"]["effort"] == "medium" and "pin" not in team.load()["slide"]
+team.say, team.enqueue = real_say, real_enq
+print("ok pin")

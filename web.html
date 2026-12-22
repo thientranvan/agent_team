@@ -773,7 +773,7 @@ function renderRoom() {
     el.classList.toggle("main", a.name === "main"); el.classList.toggle("sel", a.name === selected && drawerOpen());
     setText($(".badge", el), a.icon);
     setText($(".pname", el), a.label);
-    setText($(".pmeta", el), `${a.cli} · ${short(a.model)} · ${a.effort}`);
+    setText($(".pmeta", el), `${a.cli} · ${short(a.model)} · ${a.effort}${a.pin?.length ? " 📌" : ""}`);  // 📌 người dùng đã chốt, trợ lý muốn đổi phải hỏi
     setText($(".holo", el), on ? `⚡ ${a.task || "đang làm"}` : a.name === "main" ? "chờ lệnh của bạn" : "đang nghỉ");
     setText($(".pstate span", el), on ? `đang làm · ${a.mins} phút` : a.last ? `ngủ · ${ago(a.last)}` : "đang ngủ");
     $(".pstate .dot", el).className = "dot " + (on ? "busy" : "idle");

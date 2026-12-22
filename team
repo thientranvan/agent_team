@@ -248,7 +248,8 @@ def short(model):
 
 
 def setting(a):
-    return f"{a.get('cli', 'claude')} · {short(a.get('model')) or 'mặc định'} · {a.get('effort') or 'mặc định'}"
+    return (f"{a.get('cli', 'claude')} · {short(a.get('model')) or 'mặc định'} · {a.get('effort') or 'mặc định'}"
+            + (" 📌" if a.get("pin") else ""))
 
 
 def ktok(n):
@@ -407,7 +408,8 @@ def write_role(name, role):
         (d / f).write_text(md_)
 
 
-def set_agent(name, model=None, effort=None, icon=None, title=None):
+def set_agent(name, model=None, effort=None, icon=None, title=None, pin=None):
+    """pin=True: người dùng chọn tay → chốt model/effort vừa đặt, `team send` không đổi được; pin=False: bỏ chốt."""
     if model and not re.fullmatch(r"[\w./-]{1,64}", model):
         sys.exit(f"model không hợp lệ: {model}")
     if icon and (len(icon) > 8 or re.search(r"[\s<>&]", icon)):
@@ -428,6 +430,12 @@ def set_agent(name, model=None, effort=None, icon=None, title=None):
             a["icon"] = icon
         if title:
             a["title"] = title.strip()
+        if pin is not None:
+            keep = set(a.get("pin", ())) | {k for k, v in (("model", model), ("effort", effort)) if v} if pin else set()
+            if keep:
+                a["pin"] = sorted(keep)
+            else:
+                a.pop("pin", None)
     return True
 
 
@@ -476,6 +484,10 @@ def send(to, text, model=None, effort=None, new=False):
         sys.exit("không tự gửi cho chính mình")
     if HOPS + 1 > MAX_HOPS:
         sys.exit(f"chuỗi trao đổi đã quá {MAX_HOPS} lượt; dừng lại và báo người giao việc")
+    pinned = set(load().get(to, {}).get("pin", ()))
+    kept = [k for k, v in (("model", model), ("effort", effort)) if v and k in pinned]
+    if kept:  # người dùng đã chốt bằng tay: giữ lựa chọn của họ
+        model, effort = (None if "model" in pinned else model), (None if "effort" in pinned else effort)
     if not set_agent(to, model, effort):
         sys.exit(f"không có agent {to}; xem `team list`")
     if new:
@@ -486,7 +498,8 @@ def send(to, text, model=None, effort=None, new=False):
     enqueue(to, text, ME, "task", HOPS + 1)
     wait = " · <i>đang bận, xếp hàng</i>" if was_busy else ""
     say(f"📨 {who(ME)} → {who(to)}  <i>{esc(setting(a))}</i>{wait}\n{quote(text)}")
-    print(f"đã gửi {to} ({setting(a)})" + (" (đang bận, đã xếp hàng)" if was_busy else "") + "; trả lời sẽ đến ở lượt sau")
+    print(f"đã gửi {to} ({setting(a)})" + (" (đang bận, đã xếp hàng)" if was_busy else "") + "; trả lời sẽ đến ở lượt sau"
+          + (f". Bỏ qua --{'/--'.join(kept)}: người dùng đã chốt 📌; cần đổi thì hỏi người dùng trước, họ đồng ý mới team set" if kept else ""))
 
 
 def stop(name, remove=False):
@@ -1084,7 +1097,7 @@ def on_button(data, mid):
         say(*card(name), edit=mid)
         return msg
     elif cmd in ("eff", "mod"):
-        set_agent(name, model=val if cmd == "mod" else None, effort=val if cmd == "eff" else None)
+        set_agent(name, model=val if cmd == "mod" else None, effort=val if cmd == "eff" else None, pin=True)
         say(*card(name), edit=mid)
         return f"{label(name)}: {short(val) if cmd == 'mod' else val} (từ lượt sau)"
     elif cmd == "rst":
@@ -1632,7 +1645,7 @@ def agents_json():
     for n, a in load().items():
         b = busy(a)
         out.append({"name": n, "label": label(n, a), "icon": avatar(n, a), "cli": a.get("cli", "claude"),
-                    "model": a.get("model"), "effort": a.get("effort"), "role": a.get("role", ""), "busy": b,
+                    "model": a.get("model"), "effort": a.get("effort"), "pin": a.get("pin", []), "role": a.get("role", ""), "busy": b,
                     "mins": int((now - a.get("since", now)) // 60) if b else 0, "task": a.get("task", "") if b else "",
                     "queued": len(queued(n)), "tok": a.get("tok", 0), "usd": a.get("usd", 0), "last": a.get("last")})
     return out
@@ -1811,7 +1824,8 @@ def web_spawn(d):
 
 
 def web_set(d):
-    if not set_agent(d["name"], d.get("model") or None, d.get("effort") or None, d.get("icon") or None, d.get("title") or None):
+    if not set_agent(d["name"], d.get("model") or None, d.get("effort") or None, d.get("icon") or None, d.get("title") or None,
+                     True if d.get("model") or d.get("effort") else None):
         raise ValueError(f"không có agent {d['name']}")
 
 
@@ -2275,6 +2289,7 @@ def main():
     s = sub.add_parser("set")
     s.add_argument("name")
     opts(s)
+    s.add_argument("--auto", action="store_true", help="bỏ chốt 📌: trợ lý lại tự chọn model/effort khi giao việc")
     s = sub.add_parser("plan")
     s.add_argument("--clear", action="store_true")
     s.add_argument("steps", nargs=argparse.REMAINDER)
@@ -2314,7 +2329,7 @@ def main():
     elif a.cmd == "send":
         send(a.name, a.msg, a.model, a.effort, a.new)
     elif a.cmd == "set":
-        ok = set_agent(a.name, a.model, a.effort, a.icon, a.title)
+        ok = set_agent(a.name, a.model, a.effort, a.icon, a.title, False if a.auto else True if a.model or a.effort else None)
         print(f"{a.name}: {avatar(a.name)} {setting(load()[a.name])}" if ok else f"không có agent {a.name}")
     elif a.cmd == "plan":
         plan(a.steps, a.clear)

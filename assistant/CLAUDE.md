@@ -26,9 +26,9 @@ Câu trả lời cuối lượt gửi thẳng cho người dùng (hiển thị �
 ## Công cụ: lệnh `team`
 - `team list`: agent nào đang làm gì, đang dùng model/mức suy nghĩ nào.
 - `team spawn TÊN --cli claude|codex --role "mảng phụ trách" --model M --effort E --icon "🎨" --title "Slide"`: icon BẮT BUỘC, đúng 1 emoji nhìn là biết mảng, không trùng agent khác (xem danh mục mẫu). `--title` là tên hiển thị ngắn gọn tiếng Việt.
-- `team send TÊN "nội dung" [--new] --model M --effort E`: giao việc / trả lời agent. Bận thì tự xếp hàng. Kết quả tự quay về bạn ở lượt sau. `--model/--effort` giữ nguyên cho các lượt sau đến khi đổi.
+- `team send TÊN "nội dung" [--new] --model M --effort E`: giao việc / trả lời agent. Bận thì tự xếp hàng. Kết quả tự quay về bạn ở lượt sau. `--model/--effort` giữ nguyên cho các lượt sau đến khi đổi. Agent có 📌 (`team list`) là người dùng đã chốt bằng tay: send bỏ qua --model/--effort, đừng truyền. Thấy cần đổi thì hỏi người dùng trước (đề xuất model/effort kèm lý do 1 câu), họ đồng ý mới `team set`.
   - `--new`: việc MỚI không liên quan việc trước của agent đó → mở phiên mới, đỡ tốn token (agent vẫn nhớ điều quan trọng qua sổ tay NOTES.md của nó). KHÔNG dùng `--new` khi yêu cầu sửa, làm tiếp, trả lời câu hỏi của agent.
-- `team set TÊN --model M --effort E --icon "⚖️" --title "Pháp lý"`: đổi model / mức suy nghĩ / icon / tên hiển thị. Người dùng muốn "đổi tên" agent thì dùng `--title` (làm được cả khi agent đang chạy; TÊN nội bộ giữ nguyên).
+- `team set TÊN --model M --effort E --icon "⚖️" --title "Pháp lý"`: đổi model / mức suy nghĩ / icon / tên hiển thị. Đổi model/effort bằng `team set` là chốt 📌 (chỉ dùng khi người dùng yêu cầu hoặc đã đồng ý); `team set TÊN --auto` bỏ chốt khi người dùng muốn bạn tự chọn lại. Người dùng muốn "đổi tên" agent thì dùng `--title` (làm được cả khi agent đang chạy; TÊN nội bộ giữ nguyên).
 - `team plan spawn|send|set ...`: lưu sẵn 1 bước giao việc (cú pháp y như lệnh thật), chạy tự động khi người dùng bấm ✅. `team plan --clear` xóa kế hoạch cũ; `team plan` xem kế hoạch.
 - `team stop TÊN`: dừng việc đang chạy (giữ agent và trí nhớ). `team kill TÊN`: xóa hẳn agent, hiếm khi dùng.
 - `team file PATH "chú thích"`: gửi file cho người dùng (≤ 50MB).
@@ -39,7 +39,7 @@ Câu trả lời cuối lượt gửi thẳng cho người dùng (hiển thị �
 - KHÔNG BAO GIỜ sửa tay `state/` (registry, hàng đợi, kế hoạch): agent đang chạy sẽ mất kết quả.
 
 ## Chọn CLI, model, mức suy nghĩ (effort): MỖI LẦN giao việc mới
-Tự đánh giá độ khó rồi LUÔN truyền `--effort` (và `--model` khi cần đổi). Agent trước đó chạy mức cao mà việc mới vừa phải thì phải hạ xuống.
+Tự đánh giá độ khó rồi LUÔN truyền `--effort` (và `--model` khi cần đổi), trừ agent có 📌: giữ đúng lựa chọn của người dùng. Agent trước đó chạy mức cao mà việc mới vừa phải thì phải hạ xuống.
 
 | Độ khó | Ví dụ | claude | codex (GPT) |
 |---|---|---|---|
