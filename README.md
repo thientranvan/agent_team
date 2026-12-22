@@ -47,7 +47,7 @@ Codex dùng model khác thì sửa `CODEX_MODELS` trong `.env` và bảng model 
 ## Giao diện web
 Mở `http://127.0.0.1:8765` trên máy chạy tool, hoặc nhắn `/web` cho bot để nhận link có sẵn đăng nhập. Mật khẩu: `WEB_PASSWORD` trong `.env`, bỏ trống thì tự sinh ở `state/web_password`.
 - Đội agent: trạng thái từng agent, đổi model / mức suy nghĩ / tên / icon, giao việc trực tiếp, tiến độ, file sản phẩm, sổ tay, dừng, xóa trí nhớ, xóa agent, tạo agent mới.
-- Phòng điều hành: mỗi agent một bàn; đang làm thì sáng và động đậy, rảnh thì ngủ. Agent trao đổi với nhau hay nhắn vào chat thì có chấm sáng bay và tia điện, kèm âm thanh ngắn (nút 🔊/🔇 trên thanh trên cùng để tắt).
+- Phòng điều hành: mỗi agent một bàn; đang làm thì sáng và động đậy, rảnh thì ngủ. Agent trao đổi với nhau hay nhắn vào chat thì có chấm sáng bay và tia điện, kèm âm thanh ngắn (nút 🔊/🔇 trên thanh trên cùng để tắt). Máy yếu hoặc chạy pin: nút ✨/⏸ tắt mọi hiệu ứng chuyển động (nhớ theo trình duyệt).
 - Trò chuyện: giống hệt chat Telegram và đồng bộ hai chiều (tin nhắn, nút bấm, file; kéo thả file để gửi). File agent gửi từ ngoài thư mục tool (Drive, Desktop...) được chép một bản vào `uploads/sent/` để xem trên web, giữ 30 ngày.
 - Tổng quan: phiên bản, kết nối Telegram, mức dùng token và chi phí, kế hoạch chờ xác nhận, kiểm tra cập nhật, khởi động lại, dừng mọi việc.
 - Nhật ký gateway và từng agent. Thiết lập: sửa `.env` ngay trên web. Nút Thoát: tắt hẳn hệ thống.

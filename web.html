@@ -314,6 +314,8 @@ fieldset{border:1px solid var(--line);border-radius:14px;padding:10px 14px 4px;m
   .stage{padding:4px 10px 16px} .msg{max-width:94%} .screen{display:none}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* nút ✨ tắt hiệu ứng: đứng yên hết, bỏ cả blur kính (tốn GPU khi cuộn) để đỡ tốn pin */
+html[data-fx=off] *,html[data-fx=off] *::before,html[data-fx=off] *::after{animation:none!important;transition:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 </style>
 </head>
 <body data-pane="room">
@@ -332,6 +334,7 @@ fieldset{border:1px solid var(--line);border-radius:14px;padding:10px 14px 4px;m
     <span class="chip" id="chip-tok" title="Tổng token và chi phí đã dùng">…</span>
   </div>
   <div class="actions">
+    <button class="btn sm" id="btn-fx" title="Hiệu ứng chuyển động (tắt cho đỡ tốn pin)">✨</button>
     <button class="btn sm" id="btn-sound" title="Âm thanh hiệu ứng">🔊</button>
     <button class="btn sm" id="btn-settings" title="Thiết lập">⚙ <span class="lbl">Thiết lập</span></button>
     <button class="btn sm danger" id="btn-quit" title="Tắt hệ thống">⏻ <span class="lbl">Thoát</span></button>
@@ -413,6 +416,10 @@ const fileUrl = p => "api/file?path=" + encodeURIComponent(p);
 const setText = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
+let fxOff = false;
+try { fxOff = localStorage.getItem("fx") === "0"; } catch (e) {}
+document.documentElement.dataset.fx = fxOff ? "off" : "on";
+const still = () => fxOff || calm.matches;  // người dùng tắt hiệu ứng hoặc máy đặt giảm chuyển động
 const HUES = ["#3ee8ff", "#3ff2a0", "#ffc44d", "#ff5ec4", "#ff8a4c", "#5b9dff", "#b4f03f", "#2fd4c4", "#ff6b81"];  // mỗi agent 1 màu cố định theo tên
 const hue = n => HUES[[...n].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 7) % HUES.length];
 
@@ -592,7 +599,7 @@ function lightning(from, to, cls, ms) {  // sét đánh lại mỗi 70 ms: tia c
   setTimeout(() => { clearInterval(t); [glow, core, twin, fork, ...ends].forEach(x => x.remove()); }, ms);
 }
 function stream(from, to, cls, size, zap) {  // size: số ký tự của tin → số hạt; trả về thời lượng (ms), 0 nếu không chạy
-  if (!from || !to || calm.matches || document.hidden || !$(".room").offsetParent) return 0;
+  if (!from || !to || still() || document.hidden || !$(".room").offsetParent) return 0;
   const n = Math.max(3, Math.min(18, Math.round((size || 0) / 180))), gap = 110, dur = 1300, total = (n - 1) * gap + dur;
   const d = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1;
   for (let i = 0; i < n; i++) {
@@ -665,9 +672,11 @@ function netSize() {
   nodes = Array.from({length: n}, () => ({x: Math.random() * r.width, y: Math.random() * r.height, vx: (Math.random() - .5) * .32, vy: (Math.random() - .5) * .32, hot: 0}));
   pulses = [];
 }
+let netRun = false;
 function netFrame(t) {
+  if (still()) { netRun = false; return; }  // tắt hiệu ứng: dừng hẳn vòng vẽ, không thức dậy mỗi khung hình
   requestAnimationFrame(netFrame);
-  if (t - netT < 33 || document.hidden || calm.matches || !net.offsetParent) return;
+  if (t - netT < 33 || document.hidden || !net.offsetParent) return;
   netT = t;
   const w = net.clientWidth, h = net.clientHeight, D = 150, links = [], born = [];
   const dot = (x, y, r, c) => { nctx.fillStyle = c; nctx.beginPath(); nctx.arc(x, y, r, 0, 7); nctx.fill(); };
@@ -696,7 +705,14 @@ function netFrame(t) {
   for (const p of nodes) { dot(p.x, p.y, 6 + p.hot * 8, `rgba(${p.hot > .05 ? "160,107,255" : "62,232,255"},${.1 + p.hot * .3})`); dot(p.x, p.y, 2 + p.hot * 1.8, `rgba(${Math.round(120 + 110 * p.hot)},${Math.round(200 + 50 * p.hot)},255,${.75 + .25 * p.hot})`); }
 }
 new ResizeObserver(netSize).observe(net);
-requestAnimationFrame(netFrame);
+const netGo = () => { if (!netRun && !still()) { netRun = true; requestAnimationFrame(netFrame); } };
+calm.addEventListener("change", netGo);
+netGo();
+const fxBtn = $("#btn-fx");
+const showFx = () => { document.documentElement.dataset.fx = fxOff ? "off" : "on"; fxBtn.textContent = fxOff ? "⏸" : "✨"; fxBtn.setAttribute("aria-pressed", String(!fxOff));
+  fxBtn.setAttribute("aria-label", fxOff ? "Bật hiệu ứng chuyển động" : "Tắt hiệu ứng chuyển động cho đỡ tốn pin"); };
+fxBtn.onclick = () => { fxOff = !fxOff; try { localStorage.setItem("fx", fxOff ? "0" : "1"); } catch (e) {} showFx(); netGo(); };
+showFx();
 
 /* ---- vòng cập nhật ---- */
 async function poll() {
