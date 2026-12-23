@@ -215,6 +215,9 @@ body.offline .banner{display:block}
 .quick{flex:none;display:flex;gap:6px;padding:8px 16px 0;overflow-x:auto}
 .quick button{border:1px solid var(--line2);background:rgba(20,30,56,.5);border-radius:99px;padding:4px 12px;font-size:12.5px;cursor:pointer;white-space:nowrap;color:var(--muted)}
 .quick button:hover{color:var(--text);border-color:rgba(62,232,255,.5)}
+.rep{border:0;background:none;color:inherit;opacity:.5;cursor:pointer;padding:0 0 0 10px;font-size:13px;line-height:1} .rep:hover,.rep:focus-visible{opacity:1}
+.reply-bar{flex:none;display:flex;align-items:center;gap:8px;margin:0 16px -4px;padding:6px 6px 6px 12px;border-left:3px solid var(--cyan);border-radius:10px;background:rgba(62,232,255,.07);font-size:13px;color:var(--muted)}
+.reply-bar[hidden]{display:none} .reply-bar .grow{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0} .reply-bar .icon-btn{width:28px;height:28px}
 .composer{flex:none;display:flex;align-items:flex-end;gap:8px;padding:10px 16px 16px}
 .composer textarea{flex:1;resize:none;max-height:180px;min-height:44px;padding:11px 14px;border-radius:14px;border:1px solid var(--line2);background:rgba(8,12,24,.7);outline:none;line-height:1.45}
 .composer textarea:focus{border-color:rgba(62,232,255,.6);box-shadow:0 0 0 3px rgba(62,232,255,.12)}
@@ -378,6 +381,7 @@ html[data-fx=off] *,html[data-fx=off] *::before,html[data-fx=off] *::after{anima
     <div class="quick" id="quick">
       <button>📊 Trạng thái</button><button>📜 Tiến độ</button><button>⏹ Dừng việc</button><button>☀️ Điểm tin</button><button>❓ Hướng dẫn</button>
     </div>
+    <div class="reply-bar" id="reply-bar" hidden><span>↩</span><span class="grow" id="reply-text"></span><button type="button" class="icon-btn" id="reply-x" title="Bỏ trích dẫn" aria-label="Bỏ trích dẫn">✕</button></div>
     <form class="composer" id="composer">
       <label class="icon-btn attach" title="Gửi file (≤ 50MB)" aria-label="Gửi file">📎<input type="file" id="file" hidden></label>
       <textarea id="input" rows="1" placeholder="Nhắn cho trợ lý…" title="Enter gửi, Shift+Enter xuống dòng"></textarea>
@@ -491,6 +495,8 @@ function fillMsg(el, e) {
   if (e.html) { const body = document.createElement("div"); body.className = "body"; body.append(safe(e.html)); b.append(body); }
   const meta = document.createElement("div"); meta.className = "meta";
   meta.textContent = (e.via ? (e.via === "web" ? "WEB · " : "TELEGRAM · ") : "") + hhmm(e.t);
+  const rb = document.createElement("button"); rb.className = "rep"; rb.type = "button"; rb.textContent = "↩"; rb.title = "Trả lời tin này (bôi đen một đoạn trước thì trích đúng đoạn đó)"; rb.setAttribute("aria-label", "Trả lời tin này");
+  rb.onclick = () => replyTo(b); meta.append(rb);
   b.append(meta); el.append(b);
   if (e.buttons && e.buttons.length) {
     const kb = document.createElement("div"); kb.className = "kb";
@@ -527,6 +533,18 @@ async function press(data, mid, row) {
   $$("button", row).forEach(b => b.disabled = false);
 }
 const nearBottom = () => msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 140;
+let stuck = true;  // đang ở cuối khung chat: tin mới tới thì cuộn theo
+const toBottom = () => { msgsEl.scrollTop = msgsEl.scrollHeight; requestAnimationFrame(() => { msgsEl.scrollTop = msgsEl.scrollHeight; }); };
+msgsEl.addEventListener("scroll", () => { if (msgsEl.clientHeight) stuck = nearBottom(); }, {passive: true});
+let quote = null;  // {reply: cả tin, quote: đoạn bôi đen}
+function replyTo(b) {
+  const sel = getSelection(), part = sel && !sel.isCollapsed && b.contains(sel.anchorNode) ? sel.toString().trim() : "";
+  const whole = ($(".body", b)?.innerText || $(".file-name", b)?.textContent || "").trim();
+  if (!whole) return;
+  quote = {reply: whole.slice(0, 2000), quote: part.slice(0, 1000)};
+  $("#reply-text").textContent = (part || whole).replace(/\s+/g, " ").slice(0, 160);
+  $("#reply-bar").hidden = false; input.focus();
+}
 
 /* ---- âm thanh hiệu ứng: tổng hợp bằng Web Audio, không tải file. Trình duyệt chỉ cho phát sau lần bấm/gõ đầu tiên trên trang ---- */
 let actx = null, master = null, noise = null, muted = false;
@@ -730,11 +748,11 @@ async function poll() {
   try {
     const s = await api("api/state?since=" + offset + "&gen=" + gen);
     if (s.reset) { msgsEl.textContent = ""; byMid.clear(); lastDay = ""; }
-    const stick = s.reset || nearBottom();
+    const stick = s.reset || stuck;
     agents = s.agents; tgOk = s.telegram;
     renderRoom();
     const els = s.chat.map(addEntry);
-    if (stick && s.chat.length) msgsEl.scrollTop = msgsEl.scrollHeight;
+    if (stick && s.chat.length) toBottom();
     if (!s.reset) s.chat.forEach((e, i) => fx(e, els[i]));  // sau khi cuộn: hạt bay tới đúng chỗ tin đang nằm
     offset = s.offset; gen = s.gen;
     document.body.classList.remove("offline");
@@ -831,6 +849,7 @@ function refreshTab() {
 }
 function showPane(p) {
   document.body.dataset.pane = p;
+  if (p === "chat" && stuck) toBottom();  // khung chat vừa hiện (điện thoại): về tin mới nhất
   $$("#mnav button").forEach(b => b.classList.toggle("on", b.dataset.pane === p));
 }
 
@@ -1090,8 +1109,11 @@ function showLogin() { authed = false; $("#login").hidden = false; setTimeout(()
 /* ---- gửi tin, gửi file ---- */
 function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 180) + "px"; }
 async function sendText(text) {
-  try { await api("api/send", {text}); return true; } catch (e) { if (e.message !== "auth") toast(e.message, true); return false; }
+  try { await api("api/send", {text, ...quote}); clearReply(); stuck = true; toBottom(); return true; }
+  catch (e) { if (e.message !== "auth") toast(e.message, true); return false; }
 }
+function clearReply() { quote = null; $("#reply-bar").hidden = true; }
+$("#reply-x").onclick = clearReply;
 async function upload(f) {
   if (f.size > 50 * 1048576) return toast("File lớn hơn 50MB", true);
   const text = input.value.trim(); toast("Đang gửi " + f.name + "…");

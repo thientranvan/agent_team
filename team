@@ -1258,10 +1258,8 @@ def handle(u):
             text = f"{text}\n(Người dùng gửi file{kind}: {path})".strip()
         except Exception as e:
             return sysmsg(f"không tải được file (bot chỉ nhận file ≤ 20MB): {e}")
-    reply = (m.get("reply_to_message") or {}).get("text")
-    if reply:  # trợ lý tự hiểu người dùng đang nói về agent/việc nào
-        text = f"(Người dùng trả lời tin: «{first_line(reply, 200)}»)\n{text}"
-    to_main(text)
+    r = m.get("reply_to_message") or {}
+    to_main(replied(r.get("text") or r.get("caption"), (m.get("quote") or {}).get("text")) + text)
 
 
 def dispatch_cmd(text):
@@ -1866,14 +1864,25 @@ def quit_all():
     later(lambda: os._exit(0))  # thoát bình thường: launchd/systemd không tự bật lại
 
 
+def replied(whole, part=None):
+    """Ngữ cảnh khi người dùng trả lời 1 tin: dòng đầu tin gốc (biết tin nào) + đoạn được trích nếu chỉ trích một phần."""
+    if not whole:
+        return ""
+    part = (part or "").strip()
+    tail = f"; trích đoạn: «{clip(part, 600)}»" if part and part != whole.strip() else ""
+    return f"(Người dùng trả lời tin: «{first_line(whole, 200)}»{tail})\n"
+
+
 def web_send(d):
     text = (d.get("text") or "").strip()
     if not text:
         raise ValueError("tin nhắn trống")
-    chatlog(kind="user", html=esc(text), via="web")
-    say(f"👤 <i>Bạn (từ web):</i>\n{md(text)}", log=False)  # chat Telegram cũng đủ cả cuộc trò chuyện
+    whole, part = (d.get("reply") or "").strip(), (d.get("quote") or "").strip()
+    q = clip(part or whole, 300)
+    chatlog(kind="user", html=(f"<blockquote>{esc(q)}</blockquote>" if q else "") + esc(text), via="web")
+    say(f"👤 <i>Bạn (từ web):</i>\n" + (f"<blockquote>{esc(q)}</blockquote>\n" if q else "") + md(text), log=False)  # chat Telegram cũng đủ cả cuộc trò chuyện
     if not dispatch_cmd(text):
-        to_main(text)
+        to_main(replied(whole, part) + text)
 
 
 def web_viec(d):

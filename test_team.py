@@ -663,3 +663,17 @@ team.web_viec({"line": "- zalo · gửi file", "section": "Đang làm", "action"
 assert got[-1][0] == "send" and got[-1][1].startswith("Hủy việc «zalo · gửi file»") and "zalo" in team.VIEC.read_text()
 team.enqueue, team.web_send = real_enq, real_send
 print("ok viec web")
+
+# trả lời/trích 1 tin: trợ lý biết tin nào (dòng đầu) + đúng đoạn được trích
+assert team.replied(None) == "" and team.replied("**Slide**: đạt\nfile ở trên", "") == "(Người dùng trả lời tin: «**Slide**: đạt»)\n"
+assert "trích đoạn: «file ở trên»" in team.replied("**Slide**: đạt\nfile ở trên", "file ở trên")
+got, saids = [], []
+real = team.to_main, team.say, team.chatlog, team.dispatch_cmd
+team.to_main, team.say, team.chatlog, team.dispatch_cmd = got.append, (lambda t, **k: saids.append(t)), (lambda **e: saids.append(e["html"])), (lambda t: False)
+team.web_send({"text": "sửa chỗ này", "reply": "Báo cáo xong\nmục 3 sai số", "quote": "mục 3 sai số"})
+assert got[-1] == "(Người dùng trả lời tin: «Báo cáo xong»; trích đoạn: «mục 3 sai số»)\nsửa chỗ này", got
+assert saids[0].startswith("<blockquote>mục 3 sai số</blockquote>") and "<blockquote>" in saids[1], saids
+team.web_send({"text": "ok"})
+assert got[-1] == "ok"
+team.to_main, team.say, team.chatlog, team.dispatch_cmd = real
+print("ok reply")
