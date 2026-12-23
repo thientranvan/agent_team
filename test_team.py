@@ -615,5 +615,30 @@ assert [(e["from"], e["to"], e["kind"]) for e in got[-2:]] == [("van-ban", "zalo
 assert team.talks("van-ban")[-1]["text"] == "gửi file BCTT cho chị Nhung" and not team.talks("slide-khac")
 assert team.api_agent({"name": "zalo"})["talk"][-1]["text"] == "đã gửi"
 tr = {"n": {}, "fail": [], "read": [], "write": [], "web": []}
-assert "Đã nhắn: zalo (1 tin)" in team.digest("van-ban", tr, t0) and "Đã nhắn" not in team.digest("van-ban", tr, team.time.time() + 1)
+team.talk("main", "van-ban", "task", "sửa BCTT rồi gửi chị Nhung")  # việc của người giao: không lặp trong [QUÁ TRÌNH]
+team.talk("zalo", "van-ban", "report", "đã gửi file")
+team.talk("van-ban", "tmux t:0", "tmux", "xuất pdf")
+d = team.digest("van-ban", tr, t0, ["main"])
+assert "Nhận từ zalo: đã gửi file" in d and "Đã giao phiên: t:0 (1 lần)" in d and "sửa BCTT" not in d, d
+assert "Đã nhắn zalo" not in d  # tin gửi zalo có trước lúc main giao việc này: thuộc việc cũ
+assert "Đã nhắn zalo: gửi file BCTT" in team.digest("van-ban", tr, t0) and "Nhận từ" not in team.digest("van-ban", tr, team.time.time() + 1)
+# một đầu mối: agent nhắn nhau và báo cáo cho trợ lý không hiện cho người dùng; trợ lý trả lời thì hiện
+said = []
+team.say, team.enqueue = (lambda *a, **k: said.append(a[0])), (lambda *a, **k: True)
+team.route("zalo", ["van-ban"], "đã gửi", "xong", 1, 5, {"tok": 10, "usd": 0.1, "tr": tr})
+team.ME = "van-ban"
+with contextlib.redirect_stdout(io.StringIO()):
+    team.send("zalo", "gửi file")
+assert said == [], said
+team.ME = "main"
+with contextlib.redirect_stdout(io.StringIO()):
+    team.send("zalo", "gửi file")
+team.route("zalo", ["main"], "đã gửi", "xong", 1, 5)
+assert len(said) == 2 and said[0].startswith("📨") and said[1].startswith("✅"), said
+team.ME, team.say, team.enqueue = "user", real_say, real_enq
+# trợ lý mở phiên mới: kèm tin gần nhất (trước tin đang xử lý), không lặp chính tin đó
+now = team.time.time()
+team.talk("user", "main", "task", "gửi BCTT cho chị Nhung")
+r = team.recall("main", now + 5)
+assert "[TRAO ĐỔI GẦN ĐÂY" in r and "user → main: gửi BCTT" in r and team.recall("main", now) .count("gửi BCTT") == 0, r
 print("ok talk")
