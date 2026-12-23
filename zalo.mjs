@@ -1,5 +1,6 @@
 // Cầu nối Zalo tài khoản cá nhân qua zca-js (không chính thức: Zalo có thể khóa tài khoản dùng công cụ này).
 //   node zalo.mjs login   quét QR → lưu phiên vào state/zalo/creds.json
+//   node zalo.mjs logout  đăng xuất phiên phía Zalo (gỡ khỏi danh sách thiết bị)
 //   node zalo.mjs serve   nghe tin: ghi mọi tin vào msgs.jsonl; tin đầu mối nhắn → stdout (gateway chuyển trợ lý);
 //                         gửi tin qua HTTP 127.0.0.1 (cổng + token trong port.json, chỉ máy này)
 // Mỗi tài khoản chỉ 1 kết nối kiểu Zalo Web: mở Zalo Web/công cụ khác cùng tài khoản là phiên này bị đá ra.
@@ -30,12 +31,37 @@ function imageMetadataGetter(p) {
   }
   return null;
 }
-const zalo = new Zalo({selfListen: true, checkUpdate: false, logging: false, imageMetadataGetter});
+// Máy/IP lạ: quét mã 1 xong Zalo bắt quét thêm mã 2 trong vài giây (waiting-scan trả data.status 4 kèm mã mới).
+// zca-js 2.4.0 chưa xử lý: hiện mã mới, đổi sang mã mới trong các lần hỏi sau, báo zca-js "chưa quét" để nó hỏi tiếp.
+let qrCode = "", qrNext = "", qrFail = "";
+async function fetch2(url, opt = {}) {
+  if (qrNext && opt.body instanceof URLSearchParams && opt.body.get("code") === qrCode) opt.body.set("code", qrNext);
+  const res = await fetch(url, opt);
+  if (!String(url).includes("/qr/waiting-scan")) return res;
+  const d = (await res.clone().json().catch(() => null))?.data;
+  if (d?.status == 4 && d.code) {
+    qrNext = d.code;
+    if (d.image) fs.writeFileSync(F("qr.png"), Buffer.from(String(d.image).replace(/^data:image\/png;base64,/, ""), "base64"));
+    console.log("Zalo cần quét thêm mã thứ 2 (máy lạ)");
+    status({state: "qr2"});
+    return Response.json({error_code: 8, error_message: "", data: null});
+  }
+  if (d?.status == 5) { qrFail = "Zalo từ chối ở bước mã thứ 2, bấm đăng nhập lại"; return Response.json({error_code: -1, data: null}); }
+  return res;
+}
+const zalo = new Zalo({selfListen: true, checkUpdate: false, logging: false, imageMetadataGetter, polyfill: fetch2});
 
 if (process.argv[2] === "selftest") {  // node zalo.mjs selftest: kiểm phần đọc kích thước ảnh, không cần mạng
   const t = path.join(DIR, ".t.png"), png = Buffer.alloc(24); png.writeUInt32BE(0x89504e47, 0); png.writeUInt32BE(640, 16); png.writeUInt32BE(480, 20);
   fs.writeFileSync(t, png); const r = imageMetadataGetter(t); fs.unlinkSync(t);
   if (r.width !== 640 || r.height !== 480) throw new Error("png");
+  // mã thứ 2: Zalo trả status 4 + mã mới → zca-js nhận "chưa quét", các lần hỏi sau đi bằng mã mới
+  const seen = [], real = globalThis.fetch;
+  globalThis.fetch = async (u, o) => { seen.push(o.body.get("code")); return Response.json(seen.length === 1 ? {error_code: 0, data: {status: 4, code: "B"}} : {error_code: 0, data: {display_name: "x"}}); };
+  qrCode = "A"; const ask = () => fetch2("https://id.zalo.me/account/authen/qr/waiting-scan", {body: new URLSearchParams({code: "A"})}).then(r => r.json());
+  const a = await ask(), b = await ask();
+  globalThis.fetch = real; fs.rmSync(F("status.json"), {force: true});
+  if (a.error_code !== 8 || b.data.display_name !== "x" || seen.join() !== "A,B") throw new Error("qr2 " + JSON.stringify([a, b, seen]));
   console.log("ok"); process.exit(0);
 }
 
@@ -43,13 +69,24 @@ if (process.argv[2] === "login") {
   let tries = 0;
   status({state: "qr", err: "", name: ""});
   await zalo.loginQR({}, ev => {
-    if (ev.type === Q.QRCodeGenerated) { fs.writeFileSync(F("qr.png"), Buffer.from(ev.data.image, "base64")); console.log(`Quét mã QR bằng app Zalo: ${F("qr.png")}`); status({state: "qr"}); }
+    if (ev.type === Q.QRCodeGenerated) { qrCode = ev.data.code; qrNext = ""; fs.writeFileSync(F("qr.png"), Buffer.from(ev.data.image, "base64")); console.log(`Quét mã QR bằng app Zalo: ${F("qr.png")}`); status({state: "qr"}); }
     else if (ev.type === Q.QRCodeExpired) { if (++tries < 3) ev.actions.retry(); else { status({state: "off", err: "mã QR hết hạn, bấm đăng nhập lại"}); ev.actions.abort(); } }
     else if (ev.type === Q.QRCodeScanned) status({state: "scanned", name: ev.data.display_name});
     else if (ev.type === Q.QRCodeDeclined) { status({state: "off", err: "đã từ chối trên điện thoại"}); ev.actions.abort(); }
     else if (ev.type === Q.GotLoginInfo) writeSecret("creds.json", JSON.stringify(ev.data));
-  }).then(() => { fs.rmSync(F("qr.png"), {force: true}); status({state: "starting", err: ""}); console.log("Đăng nhập Zalo xong."); process.exit(0); },
-          e => { fs.rmSync(F("qr.png"), {force: true}); if (readJSON("status.json", {}).state !== "off") status({state: "off", err: String(e.message || e)}); console.error(String(e.message || e)); process.exit(1); });
+  }).then(() => {
+    fs.rmSync(F("qr.png"), {force: true});
+    writeSecret("sync.req", JSON.stringify({days: 30}));  // vừa đăng nhập: xin điện thoại chuyển tin cũ sang
+    status({state: "starting", err: ""}); console.log("Đăng nhập Zalo xong."); process.exit(0);
+  }, e => {
+    fs.rmSync(F("qr.png"), {force: true});
+    if (readJSON("status.json", {}).state !== "off" || qrFail) status({state: "off", err: qrFail || String(e.message || e)});
+    console.error(qrFail || String(e.message || e)); process.exit(1);
+  });
+} else if (process.argv[2] === "logout") {
+  const creds = readJSON("creds.json");
+  if (creds) try { await (await zalo.login(creds)).logout(); } catch (e) { console.error("đăng xuất phía Zalo lỗi:", e.message || e); }
+  process.exit(0);
 } else if (process.argv[2] === "serve") {
   const creds = readJSON("creds.json");
   if (!creds) { status({state: "off", err: "chưa đăng nhập"}); process.exit(3); }
@@ -113,6 +150,40 @@ if (process.argv[2] === "login") {
       setTimeout(() => sent.has(String(d.msgId)) || emit({ev: "cmd", text: typeof c === "string" ? c : "", url,
         file: typeof c === "object" && c ? c.title || "" : "", type: d.msgType, quote: d.quote?.msg || ""}), m.isSelf ? 2500 : 0);
   });
+  // tin cũ: Zalo không giữ tin 1-1 trên máy chủ, phải xin điện thoại chuyển sang (như nút "Đồng bộ tin nhắn" của Zalo Web)
+  let syncing = null, ready = false;
+  function saveSynced(convs) {
+    const seen = new Set();
+    try { for (const l of fs.readFileSync(F("msgs.jsonl"), "utf8").split("\n")) { const id = l.match(/"id":"([^"]+)"/)?.[1]; if (id) seen.add(id); } } catch {}
+    let n = 0;
+    for (const c of convs) {
+      if (!c.threadId) continue;
+      for (const m of c.messages) {
+        const id = m.msgId !== "0" ? m.msgId : "c" + m.cliMsgId;
+        if (seen.has(id)) continue;
+        let text = m.content, url = "";
+        try { const o = JSON.parse(m.content); if (o && typeof o === "object") { text = [o.title, o.description].filter(x => typeof x === "string" && x).join(" · "); url = o.href || ""; } } catch {}
+        const a = m.meta?.attachs?.[0];
+        if (a && !url) { url = a.href || ""; text = text || a.title || ""; }
+        log({t: m.ts / 1000, id, thread: c.threadId, group: c.type === ThreadType.Group, tname: threads[c.threadId]?.name || "", from: m.uidFrom,
+             name: m.uidFrom === me ? myName : threads[m.uidFrom]?.name || "", self: m.uidFrom === me, type: m.msgType, text, url, quote: m.meta?.quote?.msg || undefined, old: true});
+        n++;
+      }
+    }
+    return n;
+  }
+  const DEV = {3: "chờ bạn bấm đồng ý trên điện thoại", 6: "đã từ chối trên điện thoại", 7: "đã hủy trên điện thoại", 8: "điện thoại đang bận", 9: "điện thoại hết bộ nhớ"};
+  function sync(days = 30) {
+    if (syncing) return syncing;
+    fs.rmSync(F("sync.req"), {force: true});
+    status({sync: "đang xin điện thoại chuyển tin…"});
+    return syncing = api.syncMessages({from: Date.now() - days * 864e5, confirmTimeout: 180000, onProgress: p => status({sync:
+        p.type === "device_status" ? DEV[p.status] || "đang chuyển…" : p.type === "messages" ? `đang nhận: ${p.conversations}/${p.totalConversations} cuộc trò chuyện, ${p.messages} tin` : `${p.total} cuộc trò chuyện`})})
+      .then(r => status({sync: `xong: thêm ${saveSynced(r.conversations)} tin cũ (${days} ngày)`, synced: Date.now() / 1000}))
+      .catch(e => status({sync: "chưa được: " + (e.message || e)}))
+      .finally(() => { syncing = null; });
+  }
+  api.listener.on("cipher_key", () => { ready = true; if (fs.existsSync(F("sync.req"))) sync(readJSON("sync.req", {}).days); });
   api.listener.on("connected", () => status({state: "on", err: ""}));
   api.listener.on("closed", (code, reason) => {
     status({state: "off", err: code === 3000 || code === 3003 ? "tài khoản đang mở Zalo Web/công cụ khác nên phiên này bị ngắt" : `mất kết nối (${code} ${reason || ""})`});
@@ -120,7 +191,8 @@ if (process.argv[2] === "login") {
   });
   api.listener.on("error", e => console.error("listener:", e?.message || e));
 
-  process.stdin.on("end", () => process.exit(0)).resume();  // gateway tắt/nạp lại (ống stdin đóng) thì thoát theo, không để 2 phiên đá nhau
+  process.stdin.on("end", () => process.exit(0)).resume();
+  setInterval(() => fs.existsSync(F("creds.json")) || process.exit(0), 3000);  // đã đăng xuất  // gateway tắt/nạp lại (ống stdin đóng) thì thoát theo, không để 2 phiên đá nhau
   const token = crypto.randomBytes(24).toString("hex");
   const srv = http.createServer((req, res) => {
     const out = (code, o) => { res.writeHead(code, {"Content-Type": "application/json"}); res.end(JSON.stringify(o)); };
@@ -130,6 +202,7 @@ if (process.argv[2] === "login") {
     req.on("end", async () => {
       try {
         if (req.url === "/threads") return out(200, await loadThreads());
+        if (req.url === "/sync") { if (!ready) return out(409, {error: "Zalo chưa kết nối xong, thử lại sau vài giây"}); sync(+JSON.parse(body).days || 30); return out(200, {ok: true}); }
         if (req.url === "/owner") { const d = JSON.parse(body); if (!owner) return out(409, {error: "chưa ghép đầu mối"}); return out(200, {ok: true, r: await send(owner, `${BOT} ${d.text || ""}`, d.files || [])}); }
         if (req.url === "/send") {
           const d = JSON.parse(body);

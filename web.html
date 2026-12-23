@@ -921,15 +921,17 @@ async function loadZalo() {
   let body;
   if (!z.node) body = `<p>Cần cài Node.js 18+ trên máy này để dùng Zalo.</p>${warn}`;
   else if (z.state === "installing") body = `<p>Đang cài thư viện Zalo (lần đầu, ~1 phút)…</p>`;
-  else if (z.state === "qr" && z.qr) body = `<p>Mở app Zalo trên điện thoại → <b>Quét mã QR</b>:</p><img class="zqr" alt="Mã QR đăng nhập Zalo" src="data:image/png;base64,${z.qr}"><p class="hint">Mã đổi sau ~100 giây.</p>`;
+  else if (z.state === "qr" && z.qr) body = `<p>Mở app Zalo trên điện thoại → <b>Quét mã QR</b>:</p><img class="zqr" alt="Mã QR đăng nhập Zalo" src="data:image/png;base64,${z.qr}"><p class="hint">Mã đổi sau ~100 giây. Máy lạ thì quét xong Zalo bắt quét thêm mã thứ 2: mã mới hiện ngay tại đây.</p>`;
+  else if (z.state === "qr2" && z.qr) body = `<p class="bad"><b>Quét tiếp mã thứ 2 ngay</b> (Zalo chỉ cho vài giây):</p><img class="zqr" alt="Mã QR thứ 2" src="data:image/png;base64,${z.qr}">`;
   else if (z.state === "scanned") body = `<p>Đã quét${z.name ? " (" + esc(z.name) + ")" : ""}, bấm xác nhận đăng nhập trên điện thoại…</p>`;
   else if (!z.logged) body = `${z.err ? `<p class="bad">${esc(z.err)}</p>` : "<p>Chưa đăng nhập.</p>"}${warn}<div class="btns">${b("login", "Đăng nhập bằng QR", "primary")}</div>`;
   else {
     const on = z.running && z.state === "on";
     body = `<dl class="kv"><dt>Tài khoản</dt><dd>${esc(z.name || z.me || "?")} ${on ? '<span class="ok">● đang chạy</span>' : z.running ? '<span class="muted">● đang nối…</span>' : `<span class="bad">● ngắt</span> <span class="muted">${esc(z.err || "")}</span>`}</dd>
       <dt>Ra lệnh</dt><dd>${z.owner ? `qua Zalo của <b>${esc(z.owner_name || z.owner)}</b>: nhắn ở đó = nhắn trợ lý` : z.pair ? `từ Zalo của bạn nhắn mã <b class="mono">${esc(z.pair)}</b> tới tài khoản này (đăng nhập chính Zalo của bạn thì nhắn vào «Cloud của tôi»)` : "chưa ghép"}</dd>
-      <dt>Agent dùng</dt><dd>${z.agent ? "chỉ " + esc(z.agent) : "mọi agent"} <span class="muted">(Thiết lập → Zalo)</span></dd></dl>
-      <div class="btns">${z.running ? "" : b("reconnect", "Kết nối lại", "primary")}${z.owner ? b("unpair", "Bỏ ghép") : ""}${b("logout", "Đăng xuất", "danger")}</div>`;
+      <dt>Agent dùng</dt><dd>${z.agent ? "chỉ " + esc(z.agent) : "mọi agent"} <span class="muted">(Thiết lập → Zalo)</span></dd>
+      <dt>Tin cũ</dt><dd>${esc(z.sync || "chưa đồng bộ")}</dd></dl>
+      <div class="btns">${z.running ? "" : b("reconnect", "Kết nối lại", "primary")}${on ? b("sync", "Đồng bộ tin cũ (30 ngày)") : ""}${z.owner ? b("unpair", "Bỏ ghép") : ""}${b("logout", "Đăng xuất", "danger")}</div>`;
   }
   el.innerHTML = `<h4>Zalo</h4>${body}`;
   $$("[data-z]", el).forEach(x => x.onclick = async () => {
@@ -937,8 +939,9 @@ async function loadZalo() {
     if (k === "logout" && !await confirmBox("Đăng xuất Zalo khỏi hệ thống?", "Trợ lý thôi nhận lệnh qua Zalo, agent thôi đọc/gửi. Tin đã lưu vẫn giữ.", "Đăng xuất", true)) return;
     await act("api/zalo", {action: k}); setTimeout(loadZalo, 800);
   });
-  if (["installing", "qr", "scanned", "starting"].includes(z.state) || (z.logged && !z.running) || (z.running && z.state !== "on"))
-    zaloTimer = setTimeout(() => document.contains(el) && loadZalo(), 2500);
+  const live = ["qr", "qr2", "scanned"].includes(z.state);  // mã thứ 2 chỉ sống vài giây: hỏi dày hơn
+  if (live || ["installing", "starting"].includes(z.state) || (z.logged && !z.running) || (z.running && z.state !== "on") || /^(đang|chờ)/.test(z.sync || ""))
+    zaloTimer = setTimeout(() => document.contains(el) && loadZalo(), live ? 1000 : 2500);
 }
 async function loadOverview() {
   try { sys = await api("api/system"); } catch (e) { return; }

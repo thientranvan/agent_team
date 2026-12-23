@@ -712,9 +712,14 @@ def zalo_login(wait=False):
 def zalo_stop(forget=False):
     """Dừng cầu nối. forget: đăng xuất hẳn (xóa phiên + đầu mối; tin đã lưu vẫn giữ)."""
     if forget:
-        for f in ("creds.json", "owner.json", "port.json", "qr.png"):
+        if (ZALO / "creds.json").exists() and (ROOT / "node_modules" / "zca-js").exists():  # gỡ phiên phía Zalo (khỏi danh sách thiết bị)
+            try:
+                subprocess.run(["node", str(ROOT / "zalo.mjs"), "logout"], env=dict(os.environ, ZALO_DIR=str(ZALO)), timeout=60, stdin=subprocess.DEVNULL)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        for f in ("creds.json", "owner.json", "port.json", "qr.png", "threads.json", "sync.req"):
             (ZALO / f).unlink(missing_ok=True)
-        zst(state="off", err="", owner="", owner_name="", pair="", name="", me="")
+        zst(state="off", err="", owner="", owner_name="", pair="", name="", me="", sync="")
     for p in ZALO_RUN.values():
         if p.poll() is None:
             p.terminate()
@@ -749,14 +754,14 @@ def zalo_loop():
         else:
             time.sleep(10)
 
-def zalo_cli(act, args, n=50, files=(), since=None):
+def zalo_cli(act, args, n=50, files=(), since=None, days=30):
     if ZALO_AGENT and ME not in ("user", ZALO_AGENT) and not (ME == MAIN and act != "send"):
         sys.exit(f"Zalo đã giao riêng cho agent {ZALO_AGENT}: nhờ agent đó")
     if act == "login":
         sys.exit(zalo_login(wait=True))
     if act == "status":
         st = zst()
-        print(json.dumps({k: st.get(k) for k in ("state", "name", "me", "owner_name", "pair", "err")}, ensure_ascii=False))
+        print(json.dumps({k: st.get(k) for k in ("state", "name", "me", "owner_name", "pair", "err", "sync")}, ensure_ascii=False))
     elif act == "threads":
         try:
             th = zalo_api("/threads")
@@ -778,6 +783,7 @@ def zalo_cli(act, args, n=50, files=(), since=None):
                     continue
                 if m.get("t", 0) >= t0 and (not q or q == m.get("thread") or q in (m.get("tname") or "").lower()):
                     rows.append(m)
+        rows.sort(key=lambda m: m.get("t", 0))  # tin cũ đồng bộ từ điện thoại ghi sau tin mới
         for m in rows[-n:]:
             print(f"{time.strftime('%d/%m %H:%M', time.localtime(m['t']))} [{m.get('tname') or '?'} · {m['thread']}] {m.get('name') or m.get('from')}: "
                   + (m.get("text") or "") + (f" {m['url']}" if m.get("url") else "") + (f" (trả lời «{clip(m['quote'], 80)}»)" if m.get("quote") else ""))
@@ -795,6 +801,12 @@ def zalo_cli(act, args, n=50, files=(), since=None):
             sys.exit(f"gửi Zalo lỗi: {e}")
         talk(ME, f"zalo {args[0]}", "zalo", text + "".join(f"\n📎 {f}" for f in paths))
         print("đã gửi")
+    elif act == "sync":
+        try:
+            zalo_api("/sync", {"days": days})
+        except RuntimeError as e:
+            sys.exit(str(e))
+        print("đã xin điện thoại chuyển tin cũ: người dùng bấm đồng ý trên app Zalo; xem tiến độ: team zalo status")
     elif act == "logout":
         zalo_stop(forget=True)
         print("đã đăng xuất Zalo trên hệ thống (gỡ thiết bị trong app Zalo nếu muốn)")
@@ -1718,7 +1730,7 @@ def serve():
         print(f"setMyCommands lỗi: {e}", flush=True)
     threading.Thread(target=watch_loop, daemon=True).start()
     threading.Thread(target=pulse_loop, daemon=True).start()
-    if zst().get("state") in ("installing", "qr", "scanned"):  # dở dang từ lần chạy trước
+    if zst().get("state") in ("installing", "qr", "qr2", "scanned"):  # dở dang từ lần chạy trước
         zst(state="off")
     threading.Thread(target=zalo_loop, daemon=True).start()
     if WEB_PORT:
@@ -2165,10 +2177,10 @@ def servable(p):
 
 def api_zalo(q):
     st, qr, p, lp = zst(), ZALO / "qr.png", ZALO_RUN.get("serve"), ZALO_RUN.get("login")
-    if st.get("state") in ("qr", "scanned") and not (lp and lp.poll() is None):  # tiến trình quét mã đã chết (gateway khởi động lại...)
+    if st.get("state") in ("qr", "qr2", "scanned") and not (lp and lp.poll() is None):  # tiến trình quét mã đã chết (gateway khởi động lại...)
         st["state"] = "off"
     return dict(st, running=bool(p and p.poll() is None), logged=(ZALO / "creds.json").exists(), node=bool(shutil.which("node")),
-                agent=ZALO_AGENT, qr=base64.b64encode(qr.read_bytes()).decode() if st.get("state") == "qr" and qr.exists() else "")
+                agent=ZALO_AGENT, qr=base64.b64encode(qr.read_bytes()).decode() if st.get("state") in ("qr", "qr2") and qr.exists() else "")
 
 def web_zalo(d):
     a = d.get("action")
@@ -2180,6 +2192,9 @@ def web_zalo(d):
                 zst(state="off", err=str(e))
         threading.Thread(target=go, daemon=True).start()
         return {"toast": "Đang tạo mã QR…"}
+    if a == "sync":
+        zalo_api("/sync", {"days": int(d.get("days") or 30)})
+        return {"toast": "Đã xin điện thoại chuyển tin cũ: bấm đồng ý trên app Zalo"}
     if a == "reconnect":
         os.utime(ZALO / "creds.json")  # zalo_loop thấy phiên "mới" thì chạy lại
         return {"toast": "Đang kết nối lại…"}
@@ -2658,8 +2673,9 @@ def main():
     s.add_argument("-n", type=int, default=40, help="số dòng gần nhất")
     sub.add_parser("export", help="xuất toàn bộ dữ liệu ra 1 file").add_argument("file", nargs="?")
     sub.add_parser("import", help="khôi phục từ file xuất").add_argument("file")
-    s = sub.add_parser("zalo", help="Zalo của người dùng: login, status, threads [tên], read [tên|ID], send ID \"nội dung\", logout")
-    s.add_argument("act", choices=["login", "status", "threads", "read", "send", "logout"])
+    s = sub.add_parser("zalo", help="Zalo của người dùng: login, status, threads [tên], read [tên|ID], send ID \"nội dung\", sync --days 30, logout")
+    s.add_argument("act", choices=["login", "status", "threads", "read", "send", "sync", "logout"])
+    s.add_argument("--days", type=int, default=30, help="sync: lấy tin cũ bao nhiêu ngày")
     s.add_argument("args", nargs="*")
     s.add_argument("-n", type=int, default=50)
     s.add_argument("--since", help="đọc từ lúc, vd 2026-12-24 hoặc 2026-12-24T08:00")
@@ -2694,7 +2710,7 @@ def main():
     elif a.cmd == "file":
         send_file(a.path, a.caption)
     elif a.cmd == "zalo":
-        zalo_cli(a.act, a.args, a.n, a.file, a.since)
+        zalo_cli(a.act, a.args, a.n, a.file, a.since, a.days)
     elif a.cmd == "log":
         print(progress(a.name, a.n, 500))
     elif a.cmd == "waitfor":

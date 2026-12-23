@@ -723,6 +723,10 @@ def cli(*a, **k):
 o = cli("read", ["dò bài"])
 assert "[Team dò bài · g1] Lan: lịch thi lớp 8 https://f/a.pdf" in o and "Nhung" not in o, o
 assert "(trả lời «gửi chị bản mới»)" in cli("read", [], n=1)
+with (team.ZALO / "msgs.jsonl").open("a") as fh:  # tin cũ đồng bộ từ điện thoại ghi sau nhưng đọc theo đúng thời gian
+    fh.write('{"t": 1797000000, "thread": "u2", "tname": "Chị Nhung", "name": "Nhung", "text": "tin tháng trước", "old": true}\n')
+o = cli("read", ["nhung"])
+assert o.index("tin tháng trước") < o.index("ok em"), o
 team.ME = "slide"
 assert "đã gửi" in cli("send", ["u2", "dạ", "em", "gửi"]) and tells[-1] == ("/send", {"thread": "u2", "text": "dạ em gửi", "files": []})
 team.ZALO_AGENT = "zalo"

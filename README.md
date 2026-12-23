@@ -70,7 +70,9 @@ Trong Thiết lập → Giao diện web điền `WEB_USER` (tên đăng nhập, 
 Dùng Zalo cá nhân như bot Telegram, không cần API bên thứ ba. Cần Node.js 18+. Web → Hệ thống → Zalo → **Đăng nhập bằng QR** (lần đầu tự cài thư viện zca-js đúng phiên bản trong `package-lock.json`), quét bằng app Zalo.
 - Ra lệnh qua Zalo: thẻ Zalo hiện mã ghép 6 số; từ Zalo của bạn nhắn mã đó tới tài khoản đã đăng nhập (đăng nhập chính Zalo của bạn thì nhắn vào «Cloud của tôi»). Từ đó nhắn ở cuộc chat này là nhắn trợ lý (kèm ảnh/file, trả lời trích tin); trả lời của trợ lý và file `team file` cũng tới đây (mở đầu bằng 🤖). Đề xuất chờ xác nhận: nhắn «ok» / «hủy».
 - Agent: `team zalo threads [tên]`, `team zalo read [nhóm/người] -n 50 [--since 2026-12-24]`, `team zalo send ID "nội dung" [--file F]`. Mặc định mọi agent dùng được (trợ lý chỉ đọc); Thiết lập → `ZALO_AGENT` để giao riêng cho 1 agent.
-- Hệ thống chỉ thấy tin nhận được từ lúc đăng nhập (lưu ở `state/zalo/msgs.jsonl`, chỉ máy này). Phiên đăng nhập ở `state/zalo/creds.json`: ai có file này là vào được Zalo, giữ kín như mật khẩu.
+- Máy/IP lạ: quét mã 1 xong Zalo bắt quét thêm mã thứ 2 trong vài giây; mã mới hiện ngay trên thẻ Zalo.
+- Tin cũ: Zalo không giữ tin chat 1-1 trên máy chủ. Đăng nhập xong hệ thống tự xin điện thoại chuyển tin 30 ngày qua: bấm **đồng ý** trên app Zalo (như đồng bộ tin nhắn của Zalo Web). Làm lại: nút **Đồng bộ tin cũ** hoặc `team zalo sync --days 90`.
+- Tin lưu ở `state/zalo/msgs.jsonl` (chỉ máy này). Đăng xuất trên web gỡ luôn phiên khỏi danh sách thiết bị của Zalo. Phiên đăng nhập ở `state/zalo/creds.json`: ai có file này là vào được Zalo, giữ kín như mật khẩu.
 - Rủi ro: zca-js là thư viện không chính thức, Zalo có thể khóa tài khoản dùng công cụ tự động; mỗi tài khoản chỉ một phiên kiểu Zalo Web, mở Zalo Web hay công cụ khác (vd API 3ftool) cùng tài khoản thì phiên này bị ngắt và chờ bạn bấm **Kết nối lại** (không tự giành lại).
 
 ## Chuyển sang máy khác, sao lưu
