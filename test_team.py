@@ -642,3 +642,24 @@ team.talk("user", "main", "task", "gửi BCTT cho chị Nhung")
 r = team.recall("main", now + 5)
 assert "[TRAO ĐỔI GẦN ĐÂY" in r and "user → main: gửi BCTT" in r and team.recall("main", now) .count("gửi BCTT") == 0, r
 print("ok talk")
+
+# sổ việc trên web: xong/bỏ thì xóa đúng dòng + ghi chú cho trợ lý (không tốn lượt); nhắn/hủy thì gửi trợ lý như tin người dùng
+team.VIEC = TMP / "VIEC.md"
+team.VIEC.write_text("# Sổ việc\n## Đang làm\n- van-ban · BCTT · chờ báo cáo\n- zalo · gửi file\n## Hẹn ngày\n- [ ] 2026-12-27 · nhắc lịch thi\n")
+got = []
+team.enqueue, real_send = (lambda to, text, frm, kind, hops, start=True: got.append((to, kind, start, text)) or True), team.web_send
+team.web_send = lambda d: got.append(("send", d["text"]))
+assert team.web_viec({"line": "- [ ] 2026-12-27 · nhắc lịch thi", "section": "Hẹn ngày", "action": "done"})["toast"] == "Đã xong"
+assert "nhắc lịch thi" not in team.VIEC.read_text() and "- zalo · gửi file\n" in team.VIEC.read_text()
+assert got[-1][:3] == ("main", "note", False) and "XONG" in got[-1][3] and "«2026-12-27 · nhắc lịch thi»" in got[-1][3], got
+try:
+    team.web_viec({"line": "- dòng đã bị trợ lý sửa", "section": "Đang làm", "action": "drop"})
+    assert False, "dòng không còn thì báo, không xóa nhầm"
+except ValueError:
+    pass
+team.web_viec({"line": "- zalo · gửi file", "section": "Đang làm", "action": "ask", "text": "gửi cả bản PDF"})
+assert got[-1] == ("send", "(Về mục «zalo · gửi file» trong sổ việc, phần Đang làm) gửi cả bản PDF"), got
+team.web_viec({"line": "- zalo · gửi file", "section": "Đang làm", "action": "cancel"})
+assert got[-1][0] == "send" and got[-1][1].startswith("Hủy việc «zalo · gửi file»") and "zalo" in team.VIEC.read_text()
+team.enqueue, team.web_send = real_enq, real_send
+print("ok viec web")

@@ -1412,6 +1412,9 @@ def due_items(now, fired):
                         out.append((key, s))
     return out
 
+VIEC_LOCK = threading.Lock()
+
+
 def viec_note():
     """Sổ việc nạp vào mọi lượt của trợ lý: dài quá thì nhắc nén, gộp vào lượt tổng kết sẵn có (không tốn thêm lượt)."""
     lines = VIEC.read_text(encoding="utf-8").splitlines() if VIEC.exists() else []
@@ -1871,6 +1874,31 @@ def web_send(d):
         to_main(text)
 
 
+def web_viec(d):
+    """Thao tác trên 1 dòng sổ việc từ web. done/drop: xóa dòng ngay, trợ lý biết ở lượt sau (không tốn lượt);
+    ask/run/do: gửi trợ lý như tin người dùng, kèm dòng đó để nó biết đang nói việc nào."""
+    line, act, sec, text = (d.get("line") or "").strip(), d.get("action"), d.get("section") or "", (d.get("text") or "").strip()
+    item = re.sub(r"^- (\[[ xX]\] )?", "", line)
+    if act in ("done", "drop"):
+        with VIEC_LOCK:
+            rows = VIEC.read_text(encoding="utf-8").split("\n") if VIEC.exists() else []
+            i = next((i for i, r in enumerate(rows) if r.strip() == line), None)
+            if i is None:
+                raise ValueError("sổ việc vừa được trợ lý sửa, xem lại dòng mới")
+            del rows[i]
+            VIEC.write_text("\n".join(rows), encoding="utf-8")
+        what = "đánh dấu XONG" if act == "done" else "BỎ (không làm nữa)"
+        enqueue(MAIN, f"Người dùng {what} trên web, dòng đã xóa khỏi sổ việc (mục {sec}): «{item}». Việc còn agent đang làm thì xử lý theo đó.",
+                "gateway", "note", 0, start=False)
+        return {"toast": "Đã xong" if act == "done" else "Đã bỏ"}
+    msg = {"ask": f"(Về mục «{item}» trong sổ việc, phần {sec}) {text}", "run": f"Chạy ngay việc định kỳ: {item}",
+           "do": f"Làm đề xuất để sau: {item}", "cancel": f"Hủy việc «{item}»: agent đang làm thì dừng, gỡ khỏi sổ việc."}.get(act)
+    if not msg or (act == "ask" and not text):
+        raise ValueError("thiếu nội dung")
+    web_send({"text": msg})
+    return {"toast": "Đã gửi trợ lý"}
+
+
 def web_upload(body, headers):
     name = re.sub(r"[^\w.\-]", "_", urllib.parse.unquote(headers.get("X-Filename") or "file"))[-100:]
     text = urllib.parse.unquote(headers.get("X-Text") or "").strip()
@@ -1946,6 +1974,7 @@ POSTS = {
     "/api/agent/set": web_set,
     "/api/agent/spawn": web_spawn,
     "/api/agent/task": web_task,
+    "/api/viec": web_viec,
     "/api/agent/stop": act(lambda d: stop(d["name"]), True),
     "/api/agent/reset": act(lambda d: reset(d["name"]), True),
     "/api/agent/delete": act(lambda d: stop(d["name"], remove=True), True),

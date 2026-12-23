@@ -233,9 +233,9 @@ body.offline .banner{display:block}
 .tab>.empty{grid-column:1/-1}
 #tab-logs.on{display:flex;flex-direction:column;gap:8px}
 /* chi tiết agent: phủ toàn màn hình */
-.drawer{position:fixed;inset:12px;z-index:45;display:flex;flex-direction:column;
-  background:rgba(8,12,24,.97);transform:scale(.98);opacity:0;pointer-events:none;transition:all .2s cubic-bezier(.3,.7,.3,1)}
-.drawer.open{transform:none;opacity:1;pointer-events:auto}
+.drawer{position:fixed;inset:12px;z-index:45;display:flex;flex-direction:column;background:#080c18;border:1px solid var(--line2);border-radius:var(--r);
+  box-shadow:0 30px 80px -20px rgba(0,0,0,.9);opacity:0;visibility:hidden;transition:opacity .15s,visibility .15s}
+.drawer.open{opacity:1;visibility:visible}
 .drawer .close{position:absolute;top:12px;right:12px;z-index:1}
 .dbody{overflow:auto;padding:14px;flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
 .dbody .ad-head{padding-right:40px}
@@ -284,7 +284,10 @@ details[open] summary{margin-bottom:8px}
 .plan{margin:0;padding-left:18px} .plan li{margin-bottom:4px;overflow-wrap:anywhere}
 .todo{list-style:none;margin:0;padding:0} .todo li{padding:5px 0 5px 18px;position:relative;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .todo li:last-child{border-bottom:0} .todo li::before{content:"";position:absolute;left:2px;top:12px;width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent)}
-.todo li.done{color:var(--muted);text-decoration:line-through} .todo li.done::before{background:var(--muted);box-shadow:none}
+.todo li.done{color:var(--muted)} .todo li.done .vt{text-decoration:line-through}
+.todo li[data-i]{cursor:pointer;border-radius:8px} .todo li[data-i]:hover,.todo li.open{background:rgba(62,232,255,.06)}
+.vact{margin:8px 0 2px;display:flex;flex-direction:column;gap:8px;cursor:default}
+.vact .btns{gap:6px} .vact textarea{width:100%;min-height:64px;resize:vertical;padding:9px 11px;border-radius:11px;border:1px solid var(--line2);background:rgba(8,12,24,.7);outline:none} .todo li.done::before{background:var(--muted);box-shadow:none}
 /* hộp thoại */
 .modal{position:fixed;inset:0;background:rgba(2,4,10,.6);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:grid;place-items:center;z-index:50;padding:16px}
 .modal[hidden]{display:none}
@@ -384,7 +387,7 @@ html[data-fx=off] *,html[data-fx=off] *::before,html[data-fx=off] *::after{anima
   </section>
 </main>
 <div class="fx" id="fx"><svg class="zaps" id="zaps" aria-hidden="true"></svg></div>
-<aside class="drawer glass" id="drawer" aria-label="Chi tiết agent">
+<aside class="drawer" id="drawer" aria-label="Chi tiết agent">
   <button class="icon-btn close" id="drawer-close" title="Đóng (Esc)" aria-label="Đóng">✕</button>
   <div class="dbody" id="agent-panel"></div>
 </aside>
@@ -831,19 +834,63 @@ function showPane(p) {
   $$("#mnav button").forEach(b => b.classList.toggle("on", b.dataset.pane === p));
 }
 
-async function loadViec() {  // sổ việc trợ lý tự ghi (assistant/VIEC.md)
+// thao tác theo mục: [mã, nhãn]. done/drop xóa dòng ngay; ask/cancel/run/do gửi trợ lý
+const VIEC_ACTS = [
+  [/đang làm/i, [["done", "✅ Đã xong"], ["ask", "💬 Nhắc / dặn thêm"], ["cancel", "⛔ Hủy việc"]]],
+  [/chờ/i, [["ask", "💬 Trả lời"], ["done", "✅ Đã xong"], ["drop", "⏭ Bỏ qua"]]],
+  [/hẹn/i, [["done", "✅ Xong"], ["ask", "💬 Dời / sửa"], ["drop", "🗑 Xóa"]]],
+  [/định kỳ/i, [["run", "▶ Chạy ngay"], ["ask", "💬 Sửa"], ["drop", "🗑 Xóa"]]],
+  [/theo dõi/i, [["ask", "💬 Nhắn"], ["done", "✅ Xong"], ["drop", "🗑 Bỏ theo dõi"]]],
+  [/đề xuất/i, [["do", "▶ Làm"], ["ask", "💬 Trả lời"], ["drop", "⏭ Bỏ qua"]]],
+  [/tin đã báo/i, [["drop", "🗑 Xóa"]]],
+  [/./, [["done", "✅ Xong"], ["ask", "💬 Nhắn"], ["drop", "🗑 Xóa"]]],
+];
+let viecRows = [];
+async function loadViec(force) {  // sổ việc trợ lý tự ghi (assistant/VIEC.md)
+  const el = $("#tab-viec");
+  if (!force && el.querySelector("li.open")) return;  // đang thao tác một dòng: không vẽ lại kẻo mất chữ đang gõ
   let d; try { d = await api("api/viec"); } catch (e) { return; }
-  const secs = [];
+  const secs = [], rows = [];
   for (const line of d.text.replace(/<!--[\s\S]*?-->/g, "").split("\n")) {
     const t = line.trim();
     if (t.startsWith("## ")) secs.push({title: t.slice(3), items: []});
-    else if (t.startsWith("- ") && secs.length) secs.at(-1).items.push({done: /^- \[x\]/i.test(t), text: t.replace(/^- (\[[ xX]\] )?/, "")});
+    else if (t.startsWith("- ") && secs.length) secs.at(-1).items.push({line: t, done: /^- \[x\]/i.test(t), text: t.replace(/^- (\[[ xX]\] )?/, "")});
   }
   const html = secs.filter(s => s.items.length).map(s => `<section class="card"><h4>${esc(s.title)}</h4><ul class="todo">${
-    s.items.map(i => `<li class="${i.done ? "done" : ""}">${esc(i.text)}</li>`).join("")}</ul></section>`).join("");
-  const el = $("#tab-viec"), out = html || `<div class="empty">Sổ việc trống. Trợ lý tự ghi việc đang làm, việc chờ bạn quyết, lịch hẹn vào đây; mỗi sáng nó điểm tin, mỗi tối tổng kết.</div>`;
+    s.items.map(i => `<li class="${i.done ? "done" : ""}" data-i="${rows.push({...i, sec: s.title}) - 1}" tabindex="0" title="Bấm để thao tác"><span class="vt">${esc(i.text)}</span></li>`).join("")}</ul></section>`).join("");
+  const out = html || `<div class="empty">Sổ việc trống. Trợ lý tự ghi việc đang làm, việc chờ bạn quyết, lịch hẹn vào đây; mỗi sáng nó điểm tin, mỗi tối tổng kết.</div>`;
   if (el._last !== out) { el.innerHTML = out; el._last = out; }
+  viecRows = rows;
 }
+function closeViec() { $$("#tab-viec li.open").forEach(x => { x.classList.remove("open"); x.querySelector(".vact")?.remove(); }); }
+async function viecDo(li, k) {
+  const r = viecRows[li.dataset.i], box = li.querySelector(".vact");
+  if (k === "ask" && !box.querySelector("textarea")) {
+    box.insertAdjacentHTML("beforeend", `<textarea placeholder="Nhắn trợ lý về việc này (Ctrl+Enter để gửi)…"></textarea><div class="btns"><button class="btn primary sm" data-k="send">Gửi trợ lý</button></div>`);
+    return box.querySelector("textarea").focus();
+  }
+  const text = box.querySelector("textarea")?.value.trim() || "";
+  if (k === "send" && !text) return toast("Nhập nội dung", true);
+  if (k === "cancel" && !await confirmBox("Hủy việc này?", r.text, "Hủy việc", true)) return;
+  $$("button", box).forEach(b => b.disabled = true);
+  const ok = await act("api/viec", {line: r.line, section: r.sec, action: k === "send" ? "ask" : k, text});
+  if (ok) { closeViec(); loadViec(true); } else $$("button", box).forEach(b => b.disabled = false);
+}
+$("#tab-viec").addEventListener("click", e => {
+  const li = e.target.closest("li[data-i]"); if (!li) return;
+  const b = e.target.closest(".vact button"); if (b) return viecDo(li, b.dataset.k);
+  if (e.target.closest(".vact")) return;
+  const was = li.classList.contains("open"); closeViec(); if (was) return;
+  const acts = VIEC_ACTS.find(([re]) => re.test(viecRows[li.dataset.i].sec))[1];
+  li.classList.add("open");
+  li.insertAdjacentHTML("beforeend", `<div class="vact"><div class="btns">${acts.map(([k, t]) => `<button class="btn sm${k === "cancel" ? " danger" : ""}" data-k="${k}">${t}</button>`).join("")}</div></div>`);
+});
+$("#tab-viec").addEventListener("keydown", e => {
+  const li = e.target.closest("li[data-i]"); if (!li) return;
+  if (e.key === "Escape") { closeViec(); li.focus(); }
+  else if (e.target === li && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); li.click(); }
+  else if (e.target.tagName === "TEXTAREA" && e.key === "Enter" && (e.ctrlKey || e.metaKey)) viecDo(li, "send");
+});
 async function loadOverview() {
   try { sys = await api("api/system"); } catch (e) { return; }
   const rows = agents.map(a => `<tr><td>${esc(a.icon)} ${esc(a.label)}</td><td>${fmtTok(a.tok || 0)}</td><td>${a.usd ? "$" + a.usd.toFixed(2) : "–"}</td></tr>`).join("");
