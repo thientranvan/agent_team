@@ -238,11 +238,11 @@ body.offline .banner{display:block}
 .drawer.open{opacity:1;visibility:visible}
 .drawer .close{position:absolute;top:12px;right:12px;z-index:1}
 .dbody{overflow:auto;padding:14px;flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
-.dbody .ad-head{padding-right:40px}
-.ad-cols{display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);gap:10px;align-items:start}
-.ad-side,.ad-main{display:flex;flex-direction:column;gap:10px;min-width:0}
-.ad-main .log{max-height:45vh}
-@media (max-width:900px){.ad-cols{grid-template-columns:minmax(0,1fr)} .ad-main{order:-1}}
+.dbody .ag-head{padding-right:40px}
+.ag-cols{display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);gap:10px;align-items:start}
+.ag-side,.ag-main{display:flex;flex-direction:column;gap:10px;min-width:0}
+.ag-main .log{max-height:45vh}
+@media (max-width:900px){.ag-cols{grid-template-columns:minmax(0,1fr)} .ag-main{order:-1}}
 .card{background:rgba(20,30,56,.5);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
 .card h4{margin:0 0 8px;font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:2px;color:var(--cyan);font-weight:600;opacity:.9}
 .card.danger{border-color:rgba(255,91,110,.25)} .card.danger h4{color:#ff8a97}
@@ -252,10 +252,10 @@ body.offline .banner{display:block}
 .tbl th,.tbl td{padding:6px 4px;border-bottom:1px solid var(--line)} .tbl td:not(:first-child),.tbl th:not(:first-child){text-align:right;font-family:var(--mono)}
 .tbl tfoot td{font-weight:650;border-bottom:0}
 .btns{display:flex;flex-wrap:wrap;gap:8px}
-.ad-head{display:flex;gap:12px;align-items:center;margin:2px} .ad-head h3{margin:0;font-size:18px}
+.ag-head{display:flex;gap:12px;align-items:center;margin:2px} .ag-head h3{margin:0;font-size:18px}
 .av{flex:none;width:52px;height:52px;border-radius:15px;display:grid;place-items:center;font-size:26px;background:rgba(62,232,255,.08);border:1px solid rgba(62,232,255,.3);box-shadow:0 0 20px -6px rgba(62,232,255,.6)}
-.ad-status{padding:9px 12px;border-radius:12px;background:rgba(20,30,56,.5);border:1px solid var(--line);font-size:13px}
-.ad-status.busy{border-color:rgba(62,232,255,.45);background:rgba(62,232,255,.08);color:#bff6ff}
+.ag-status{padding:9px 12px;border-radius:12px;background:rgba(20,30,56,.5);border:1px solid var(--line);font-size:13px}
+.ag-status.busy{border-color:rgba(62,232,255,.45);background:rgba(62,232,255,.08);color:#bff6ff}
 .role{white-space:pre-wrap}
 .field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
 .field>span{font-size:12.5px;color:var(--muted)} .field code{font-size:11px;opacity:.7}
@@ -800,11 +800,11 @@ function renderRoom() {
   $("#chip-tg").innerHTML = `<i class="dot ${tgOk ? "ok" : "bad"}"></i>Telegram`;
   $("#chip-tg").title = tgOk ? "Bot Telegram đang kết nối" : "Mất kết nối Telegram";
   $("#typing").innerHTML = busy.length ? `⚡ ${esc(busy.map(a => a.label).join(", "))} đang làm<i></i><i></i><i></i>` : "";
-  const a = agents.find(x => x.name === selected), st = $("#ad-status");
+  const a = agents.find(x => x.name === selected), st = $("#ag-status");
   if (st && a) {
-    st.className = "ad-status" + (a.busy ? " busy" : "");
+    st.className = "ag-status" + (a.busy ? " busy" : "");
     st.textContent = a.busy ? `⚡ Đang làm ${a.mins} phút: ${a.task}` + (a.queued ? ` · ${a.queued} tin chờ` : "") : "💤 Đang ngủ" + (a.last ? " · lượt cuối " + ago(a.last) : "");
-    const stop = $("#ad-stop"); if (stop) stop.disabled = !a.busy;
+    const stop = $("#ag-stop"); if (stop) stop.disabled = !a.busy;
   }
   const sel = $("#log-name"), names = ["gateway", ...agents.map(a => a.name)];
   if (sel._names !== names.join()) {
@@ -933,67 +933,67 @@ function buildAgentPanel() {
   if (a.model && !models.includes(a.model)) models.unshift(a.model);
   const isMain = a.name === "main";
   el.innerHTML = `
-    <div class="ad-head"><span class="av">${esc(a.icon)}</span><div class="grow"><h3>${esc(a.label)}</h3><div class="muted mono">${esc(a.name)} · ${esc(a.cli)}</div></div></div>
-    <div class="ad-status" id="ad-status"></div>
-    <div class="ad-cols"><div class="ad-side">
-    <section class="card"><h4>Mảng phụ trách</h4><p class="role">${esc(a.role)}</p><div id="ad-brief"></div></section>
+    <div class="ag-head"><span class="av">${esc(a.icon)}</span><div class="grow"><h3>${esc(a.label)}</h3><div class="muted mono">${esc(a.name)} · ${esc(a.cli)}</div></div></div>
+    <div class="ag-status" id="ag-status"></div>
+    <div class="ag-cols"><div class="ag-side">
+    <section class="card"><h4>Mảng phụ trách</h4><p class="role">${esc(a.role)}</p><div id="ag-brief"></div></section>
     <section class="card"><h4>Cấu hình</h4>
-      <label class="field"><span>Model</span><select id="ad-model">${models.map(m => `<option value="${esc(m)}"${m === a.model ? " selected" : ""}>${esc(m)}</option>`).join("")}</select></label>
-      <div class="field"><span>Mức suy nghĩ (effort)</span><div class="seg" id="ad-effort">${EFFORTS.map(e => `<button data-e="${e}" class="${e === a.effort ? "on" : ""}">${e}</button>`).join("")}</div></div>
-      ${isMain ? "" : `<div class="row2"><label class="field"><span>Icon</span><input id="ad-icon" value="${esc(a.icon)}" maxlength="8"></label>
-        <label class="field grow"><span>Tên hiển thị</span><input id="ad-title" value="${esc(a.label)}" maxlength="40"></label></div>
-        <button class="btn sm" id="ad-save">Lưu tên &amp; icon</button>`}
+      <label class="field"><span>Model</span><select id="ag-model">${models.map(m => `<option value="${esc(m)}"${m === a.model ? " selected" : ""}>${esc(m)}</option>`).join("")}</select></label>
+      <div class="field"><span>Mức suy nghĩ (effort)</span><div class="seg" id="ag-effort">${EFFORTS.map(e => `<button data-e="${e}" class="${e === a.effort ? "on" : ""}">${e}</button>`).join("")}</div></div>
+      ${isMain ? "" : `<div class="row2"><label class="field"><span>Icon</span><input id="ag-icon" value="${esc(a.icon)}" maxlength="8"></label>
+        <label class="field grow"><span>Tên hiển thị</span><input id="ag-title" value="${esc(a.label)}" maxlength="40"></label></div>
+        <button class="btn sm" id="ag-save">Lưu tên &amp; icon</button>`}
       <p class="hint">Áp dụng từ lượt sau. Trợ lý có thể đổi lại khi giao việc mới.</p>
     </section>
     ${isMain ? "" : `<section class="card"><h4>Giao việc trực tiếp</h4>
-      <textarea id="ad-task" rows="3" placeholder="Nội dung việc… kết quả sẽ hiện ở khung trò chuyện"></textarea>
-      <div class="row2" style="margin-top:8px"><label class="check"><input type="checkbox" id="ad-new"> Việc mới (mở phiên mới)</label><button class="btn primary sm" id="ad-send">Giao việc</button></div>
+      <textarea id="ag-task" rows="3" placeholder="Nội dung việc… kết quả sẽ hiện ở khung trò chuyện"></textarea>
+      <div class="row2" style="margin-top:8px"><label class="check"><input type="checkbox" id="ag-new"> Việc mới (mở phiên mới)</label><button class="btn primary sm" id="ag-send">Giao việc</button></div>
     </section>`}
     <section class="card danger"><h4>Thao tác</h4><div class="btns">
-      <button class="btn sm" id="ad-stop">⏹ Dừng việc</button>
-      <button class="btn sm" id="ad-reset">🧹 Xóa trí nhớ phiên</button>
-      ${isMain ? "" : `<button class="btn sm danger" id="ad-del">🗑 Xóa agent</button>`}
+      <button class="btn sm" id="ag-stop">⏹ Dừng việc</button>
+      <button class="btn sm" id="ag-reset">🧹 Xóa trí nhớ phiên</button>
+      ${isMain ? "" : `<button class="btn sm danger" id="ag-del">🗑 Xóa agent</button>`}
     </div></section>
-    </div><div class="ad-main">
-    <section class="card"><h4>Tiến độ gần nhất</h4><pre class="log" id="ad-progress">…</pre></section>
-    <section class="card"><h4>💬 Trao đổi <span class="muted">(mới nhất trên cùng)</span></h4><div id="ad-talk" class="talk"></div></section>
-    <section class="card"><h4>Sản phẩm <span id="ad-nfiles"></span></h4><div id="ad-files" class="files"></div></section>
-    <section class="card"><details><summary>Sổ tay (NOTES.md)</summary><pre class="log" id="ad-notes"></pre></details></section>
+    </div><div class="ag-main">
+    <section class="card"><h4>Tiến độ gần nhất</h4><pre class="log" id="ag-progress">…</pre></section>
+    <section class="card"><h4>💬 Trao đổi <span class="muted">(mới nhất trên cùng)</span></h4><div id="ag-talk" class="talk"></div></section>
+    <section class="card"><h4>Sản phẩm <span id="ag-nfiles"></span></h4><div id="ag-files" class="files"></div></section>
+    <section class="card"><details><summary>Sổ tay (NOTES.md)</summary><pre class="log" id="ag-notes"></pre></details></section>
     </div></div>`;
   const n = a.name;
-  $("#ad-model").onchange = e => act("api/agent/set", {name: n, model: e.target.value}, "Đã đổi model");
-  $$("#ad-effort button").forEach(b => b.onclick = async () => {
+  $("#ag-model").onchange = e => act("api/agent/set", {name: n, model: e.target.value}, "Đã đổi model");
+  $$("#ag-effort button").forEach(b => b.onclick = async () => {
     if (await act("api/agent/set", {name: n, effort: b.dataset.e}, "Mức suy nghĩ: " + b.dataset.e))
-      $$("#ad-effort button").forEach(x => x.classList.toggle("on", x === b));
+      $$("#ag-effort button").forEach(x => x.classList.toggle("on", x === b));
   });
   if (!isMain) {
-    $("#ad-save").onclick = () => act("api/agent/set", {name: n, icon: $("#ad-icon").value.trim(), title: $("#ad-title").value.trim()}, "Đã lưu");
-    $("#ad-send").onclick = async () => {
-      const text = $("#ad-task").value.trim(); if (!text) return toast("Nhập nội dung việc", true);
-      if (await act("api/agent/task", {name: n, text, new: $("#ad-new").checked}, "Đã giao việc")) { $("#ad-task").value = ""; }
+    $("#ag-save").onclick = () => act("api/agent/set", {name: n, icon: $("#ag-icon").value.trim(), title: $("#ag-title").value.trim()}, "Đã lưu");
+    $("#ag-send").onclick = async () => {
+      const text = $("#ag-task").value.trim(); if (!text) return toast("Nhập nội dung việc", true);
+      if (await act("api/agent/task", {name: n, text, new: $("#ag-new").checked}, "Đã giao việc")) { $("#ag-task").value = ""; }
     };
-    $("#ad-del").onclick = async () => {
+    $("#ag-del").onclick = async () => {
       if (await confirmBox(`Xóa hẳn agent ${a.label}?`, "Trí nhớ của agent sẽ mất. File trong thư mục out/ vẫn giữ.", "Xóa agent", true)) {
         if (await act("api/agent/delete", {name: n})) closeDrawer();
       }
     };
   }
-  $("#ad-stop").onclick = () => act("api/agent/stop", {name: n});
-  $("#ad-reset").onclick = async () => {
+  $("#ag-stop").onclick = () => act("api/agent/stop", {name: n});
+  $("#ag-reset").onclick = async () => {
     if (await confirmBox(`Xóa trí nhớ phiên của ${a.label}?`, "Lượt sau agent bắt đầu phiên mới. Sổ tay NOTES.md vẫn giữ.", "Xóa trí nhớ")) act("api/agent/reset", {name: n});
   };
   renderRoom(); loadAgentDetail();
 }
 const TALK_KIND = {task: "giao việc", report: "báo cáo", note: "ghi chú", reply: "trả lời", pulse: "nhịp định kỳ", watch: "theo dõi", tmux: "tmux"};
 async function loadAgentDetail() {
-  if (!selected || !$("#ad-progress")) return;
+  if (!selected || !$("#ag-progress")) return;
   let d; try { d = await api("api/agent?name=" + encodeURIComponent(selected)); } catch (e) { return; }
-  const pr = $("#ad-progress"); if (!pr) return;
+  const pr = $("#ag-progress"); if (!pr) return;
   const stick = pr.scrollHeight - pr.scrollTop - pr.clientHeight < 40;
   logInto(pr, d.progress); if (stick) pr.scrollTop = pr.scrollHeight;
-  $("#ad-brief").innerHTML = d.brief ? `<p class="hint"><b>Việc gần nhất:</b> ${esc(d.brief.slice(0, 400))}</p>` : "";
-  $("#ad-notes").textContent = d.notes || "(trống)";
-  const tk = $("#ad-talk"), key = selected + (d.talk.at(-1)?.t || 0);
+  $("#ag-brief").innerHTML = d.brief ? `<p class="hint"><b>Việc gần nhất:</b> ${esc(d.brief.slice(0, 400))}</p>` : "";
+  $("#ag-notes").textContent = d.notes || "(trống)";
+  const tk = $("#ag-talk"), key = selected + (d.talk.at(-1)?.t || 0);
   if (tk.dataset.key !== key) {  // vẽ lại chỉ khi có tin mới: giữ tin đang mở
     const open = new Set([...tk.querySelectorAll("details[open]")].map(x => x.dataset.t));
     const nm = n => n === "user" ? "👤 Người dùng" : (a => a ? a.icon + " " + a.label : n)(agents.find(x => x.name === n));
@@ -1003,8 +1003,8 @@ async function loadAgentDetail() {
         <b class="${out ? "out" : "in"}">${out ? "→ gửi" : "← nhận từ"} ${esc(nm(out ? e.to : e.from))}</b> <span class="muted">${esc(TALK_KIND[e.kind] || e.kind)}</span> · ${esc(e.text.slice(0, 160))}</summary>
         <pre class="log">${esc(e.text)}</pre></details>`; }).join("") || `<p class="hint">Chưa có trao đổi nào.</p>`;
   }
-  $("#ad-nfiles").textContent = d.files.length ? `(${d.files.length})` : "";
-  $("#ad-files").innerHTML = d.files.map(f => `<a class="file-row" href="${fileUrl(f.path)}" target="_blank" rel="noopener">
+  $("#ag-nfiles").textContent = d.files.length ? `(${d.files.length})` : "";
+  $("#ag-files").innerHTML = d.files.map(f => `<a class="file-row" href="${fileUrl(f.path)}" target="_blank" rel="noopener">
       <span class="file-ico">${fileIcon(f.name)}</span><span class="grow">${esc(f.name)}</span><span class="muted">${fmtSize(f.size)} · ${ago(f.t)}</span></a>`).join("")
     || `<p class="hint">Chưa có file nào trong out/.</p>`;
 }
