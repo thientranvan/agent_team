@@ -232,13 +232,17 @@ body.offline .banner{display:block}
 .tab.on{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px;align-content:start;align-items:start}
 .tab>.empty{grid-column:1/-1}
 #tab-logs.on{display:flex;flex-direction:column;gap:8px}
-/* ngăn trượt chi tiết agent */
-.drawer{position:fixed;top:76px;bottom:14px;right:calc(var(--chatw) + 28px);width:min(440px,calc(100vw - var(--chatw) - 56px));z-index:30;display:flex;flex-direction:column;
-  background:rgba(8,12,24,.93);transform:translateX(30px);opacity:0;pointer-events:none;transition:all .25s cubic-bezier(.3,.7,.3,1)}
+/* chi tiết agent: phủ toàn màn hình */
+.drawer{position:fixed;inset:12px;z-index:45;display:flex;flex-direction:column;
+  background:rgba(8,12,24,.97);transform:scale(.98);opacity:0;pointer-events:none;transition:all .2s cubic-bezier(.3,.7,.3,1)}
 .drawer.open{transform:none;opacity:1;pointer-events:auto}
 .drawer .close{position:absolute;top:12px;right:12px;z-index:1}
 .dbody{overflow:auto;padding:14px;flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
 .dbody .ad-head{padding-right:40px}
+.ad-cols{display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);gap:10px;align-items:start}
+.ad-side,.ad-main{display:flex;flex-direction:column;gap:10px;min-width:0}
+.ad-main .log{max-height:45vh}
+@media (max-width:900px){.ad-cols{grid-template-columns:minmax(0,1fr)} .ad-main{order:-1}}
 .card{background:rgba(20,30,56,.5);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
 .card h4{margin:0 0 8px;font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:2px;color:var(--cyan);font-weight:600;opacity:.9}
 .card.danger{border-color:rgba(255,91,110,.25)} .card.danger h4{color:#ff8a97}
@@ -305,7 +309,7 @@ fieldset{border:1px solid var(--line);border-radius:14px;padding:10px 14px 4px;m
   .layout{grid-template-columns:minmax(0,1fr);padding:10px}
   .left{display:contents} .room,.info,.chat{display:none!important} .room{max-height:none}
   body[data-pane=room] .room,body[data-pane=info] .info,body[data-pane=chat] .chat{display:flex!important}
-  .drawer{inset:0;width:auto;border-radius:0;transform:translateY(20px)}
+  .drawer{inset:0;border-radius:0}
   .mnav{display:flex;flex:none;background:rgba(8,12,24,.9);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
   .mnav button{flex:1;border:0;background:transparent;padding:11px 4px;color:var(--muted);font-size:12.5px;cursor:pointer}
   .mnav button.on{color:var(--cyan);font-weight:600}
@@ -884,6 +888,7 @@ function buildAgentPanel() {
   el.innerHTML = `
     <div class="ad-head"><span class="av">${esc(a.icon)}</span><div class="grow"><h3>${esc(a.label)}</h3><div class="muted mono">${esc(a.name)} · ${esc(a.cli)}</div></div></div>
     <div class="ad-status" id="ad-status"></div>
+    <div class="ad-cols"><div class="ad-side">
     <section class="card"><h4>Mảng phụ trách</h4><p class="role">${esc(a.role)}</p><div id="ad-brief"></div></section>
     <section class="card"><h4>Cấu hình</h4>
       <label class="field"><span>Model</span><select id="ad-model">${models.map(m => `<option value="${esc(m)}"${m === a.model ? " selected" : ""}>${esc(m)}</option>`).join("")}</select></label>
@@ -897,15 +902,17 @@ function buildAgentPanel() {
       <textarea id="ad-task" rows="3" placeholder="Nội dung việc… kết quả sẽ hiện ở khung trò chuyện"></textarea>
       <div class="row2" style="margin-top:8px"><label class="check"><input type="checkbox" id="ad-new"> Việc mới (mở phiên mới)</label><button class="btn primary sm" id="ad-send">Giao việc</button></div>
     </section>`}
-    <section class="card"><h4>Tiến độ gần nhất</h4><pre class="log" id="ad-progress">…</pre></section>
-    <section class="card"><h4>💬 Trao đổi <span class="muted">(mới nhất trên cùng)</span></h4><div id="ad-talk" class="talk"></div></section>
-    <section class="card"><h4>Sản phẩm <span id="ad-nfiles"></span></h4><div id="ad-files" class="files"></div></section>
-    <section class="card"><details><summary>Sổ tay (NOTES.md)</summary><pre class="log" id="ad-notes"></pre></details></section>
     <section class="card danger"><h4>Thao tác</h4><div class="btns">
       <button class="btn sm" id="ad-stop">⏹ Dừng việc</button>
       <button class="btn sm" id="ad-reset">🧹 Xóa trí nhớ phiên</button>
       ${isMain ? "" : `<button class="btn sm danger" id="ad-del">🗑 Xóa agent</button>`}
-    </div></section>`;
+    </div></section>
+    </div><div class="ad-main">
+    <section class="card"><h4>Tiến độ gần nhất</h4><pre class="log" id="ad-progress">…</pre></section>
+    <section class="card"><h4>💬 Trao đổi <span class="muted">(mới nhất trên cùng)</span></h4><div id="ad-talk" class="talk"></div></section>
+    <section class="card"><h4>Sản phẩm <span id="ad-nfiles"></span></h4><div id="ad-files" class="files"></div></section>
+    <section class="card"><details><summary>Sổ tay (NOTES.md)</summary><pre class="log" id="ad-notes"></pre></details></section>
+    </div></div>`;
   const n = a.name;
   $("#ad-model").onchange = e => act("api/agent/set", {name: n, model: e.target.value}, "Đã đổi model");
   $$("#ad-effort button").forEach(b => b.onclick = async () => {
