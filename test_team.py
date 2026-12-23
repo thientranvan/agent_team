@@ -595,3 +595,11 @@ team.VIEC.write_text("# Sổ việc\n- " + "x" * 400 + "\n")
 n = team.viec_note()
 assert "1 dòng quá 300" in n and "ký tự, 1 dòng" in n and "Đã chốt" in n, n  # dấu phẩy trong câu giữ nguyên
 print("ok viec")
+
+# Drive gắn qua gvfs (Linux): hướng dẫn agent kèm mẹo mở theo tên; đường dẫn thường thì không thêm gì
+team.AGENTS.mkdir(parents=True, exist_ok=True)
+for drive, tip in (("/run/user/1000/gvfs", True), ("~/Library/CloudStorage", False)):
+    os.environ["DRIVE"] = drive
+    team.write_role("doc", "đọc tài liệu")
+    assert ("gio list" in (team.AGENTS / "doc" / "CLAUDE.md").read_text()) == tip, drive
+print("ok drive")

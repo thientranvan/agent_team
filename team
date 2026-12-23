@@ -406,7 +406,11 @@ def write_role(name, role):
     for f, head in (("NOTES.md", "Sổ tay"), ("NHATKY.md", "Nhật ký việc")):  # nhật ký việc: người giao đọc để soát quá trình
         if not (d / f).exists():
             (d / f).write_text(f"# {head} của agent {name}\n")
-    md_ = WORKER.format(name=name, role=role, out=d / "out", drive=E("DRIVE", "(chưa cấu hình)"), kb=KB)
+    drive = E("DRIVE", "(chưa cấu hình)")
+    if "gvfs" in drive:  # Google Drive gắn qua GNOME (Linux): ls chỉ hiện mã ID, agent hay tưởng không có file
+        drive += (" (gvfs: `ls` chỉ hiện mã ID; mở thẳng theo tên vẫn được, vd `.../My Drive/Thư mục/file.pdf`; "
+                  "xem tên: `gio list -d \"google-drive://TÀI_KHOẢN/My Drive/...\"`)")
+    md_ = WORKER.format(name=name, role=role, out=d / "out", drive=drive, kb=KB)
     for f in ("CLAUDE.md", "AGENTS.md"):  # claude đọc CLAUDE.md, codex đọc AGENTS.md
         (d / f).write_text(md_)
 
