@@ -53,8 +53,8 @@ Mở `http://127.0.0.1:8765` trên máy chạy tool, hoặc nhắn `/web` cho bo
 - Đội agent: trạng thái từng agent, đổi model / mức suy nghĩ / tên / icon, giao việc trực tiếp, tiến độ, file sản phẩm, sổ tay, dừng, xóa trí nhớ, xóa agent, tạo agent mới.
 - Phòng điều hành: mỗi agent một bàn; đang làm thì sáng và động đậy, rảnh thì ngủ. Agent trao đổi với nhau hay nhắn vào chat thì có chấm sáng bay và tia điện, kèm âm thanh ngắn (nút 🔊/🔇 trên thanh trên cùng để tắt). Máy yếu hoặc chạy pin: nút ✨/⏸ tắt mọi hiệu ứng chuyển động (nhớ theo trình duyệt).
 - Trò chuyện: giống hệt chat Telegram và đồng bộ hai chiều (tin nhắn, nút bấm, file; kéo thả file để gửi). File agent gửi từ ngoài thư mục tool (Drive, Desktop...) được chép một bản vào `uploads/sent/` để xem trên web, giữ 30 ngày.
-- Tổng quan: phiên bản, kết nối Telegram, mức dùng token và chi phí, kế hoạch chờ xác nhận, kiểm tra cập nhật, khởi động lại, dừng mọi việc.
-- Nhật ký gateway và từng agent. Thiết lập: sửa `.env` ngay trên web. Nút Thoát: tắt hẳn hệ thống.
+- Khung dưới phòng điều hành: sổ việc của trợ lý.
+- Nút trên cùng (mở popup toàn màn hình): ◎ Hệ thống (phiên bản, kết nối Telegram, Zalo, mức dùng token và chi phí, kế hoạch chờ xác nhận, kiểm tra cập nhật, khởi động lại, dừng mọi việc), ≡ Nhật ký (gateway và từng agent), ⚙ Thiết lập (sửa `.env` ngay trên web), ⏻ Thoát (tắt hẳn hệ thống).
 
 Mặc định chỉ mở được trên chính máy đó. Muốn mở từ điện thoại/máy khác cùng mạng: đặt `WEB_HOST=0.0.0.0`. Web chạy HTTP thường, mật khẩu đi không mã hóa, nên chỉ làm vậy trong mạng tin cậy.
 

@@ -42,6 +42,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .brand svg{width:34px;height:34px;filter:drop-shadow(0 0 10px rgba(76,141,255,.6))}
 .brand b{display:block;font-size:15px;letter-spacing:3px;background:linear-gradient(90deg,#9ff3ff,#8fb2ff 50%,#c9a5ff);-webkit-background-clip:text;background-clip:text;color:transparent}
 .brand small{display:block;font-family:var(--mono);font-size:10.5px;letter-spacing:1.6px;color:var(--muted);text-transform:uppercase}
+.chip .sl{display:none}
 .chips{display:flex;gap:8px;flex:1;min-width:0;overflow:hidden;justify-content:center}
 .chip{display:inline-flex;align-items:center;gap:7px;padding:5px 12px;border-radius:99px;background:rgba(20,30,56,.6);border:1px solid var(--line);font-size:12.5px;color:var(--muted);white-space:nowrap}
 .chip b{color:var(--text);font-weight:650;font-family:var(--mono)}
@@ -243,6 +244,7 @@ body.offline .banner{display:block}
 .drawer .close{position:absolute;top:12px;right:12px;z-index:1}
 .dbody{overflow:auto;padding:14px;flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
 .dbody .ag-head{padding-right:40px}
+.sys-title{margin:2px 40px 0 2px;font-size:17px} #sysdrawer .tab{padding:0;overflow:visible} #sysdrawer #tab-logs .log{min-height:60vh}
 .ag-cols{display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);gap:10px;align-items:start}
 .ag-side,.ag-main{display:flex;flex-direction:column;gap:10px;min-width:0}
 .ag-main .log{max-height:45vh}
@@ -323,7 +325,7 @@ fieldset{border:1px solid var(--line);border-radius:14px;padding:10px 14px 4px;m
   .chips .chip:not(#chip-busy){display:none}
 }
 @media (max-width:600px){
-  .top{padding:0 10px;gap:8px} .brand div{display:none} .actions .btn .lbl{display:none} .actions .btn{padding:8px 10px}
+  .top{padding:0 10px;gap:8px} .brand div{display:none} .actions .btn .lbl,.chip .lbl{display:none} .chip .sl{display:inline} .actions{gap:6px} .actions .btn{padding:8px 9px}
   .legend,.clock{display:none} .desks{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
   .stage{padding:4px 10px 16px} .msg{max-width:94%} .screen{display:none}
 }
@@ -350,6 +352,8 @@ html[data-fx=off] *,html[data-fx=off] *::before,html[data-fx=off] *::after{anima
   <div class="actions">
     <button class="btn sm" id="btn-fx" title="Hiệu ứng chuyển động (tắt cho đỡ tốn pin)">✨</button>
     <button class="btn sm" id="btn-sound" title="Âm thanh hiệu ứng">🔊</button>
+    <button class="btn sm" id="btn-sys" title="Hệ thống: trạng thái, Zalo, chi phí, cập nhật">◎ <span class="lbl">Hệ thống</span></button>
+    <button class="btn sm" id="btn-logs" title="Nhật ký gateway và từng agent">≡ <span class="lbl">Nhật ký</span></button>
     <button class="btn sm" id="btn-settings" title="Thiết lập">⚙ <span class="lbl">Thiết lập</span></button>
     <button class="btn sm danger" id="btn-quit" title="Tắt hệ thống">⏻ <span class="lbl">Thoát</span></button>
   </div>
@@ -367,13 +371,8 @@ html[data-fx=off] *,html[data-fx=off] *::before,html[data-fx=off] *::after{anima
     <div class="stage" id="stage"><div class="desks-wrap" id="wrap"><div class="desks" id="desks"></div></div></div>
   </section>
   <section class="info glass" id="info" aria-label="Thông tin">
-    <nav class="tabs" id="tabs"><button data-tab="viec">📋 Việc</button><button data-tab="overview">◎ Hệ thống</button><button data-tab="logs">≡ Nhật ký</button></nav>
-    <div id="tab-viec" class="tab"><div class="empty">Đang tải…</div></div>
-    <div id="tab-overview" class="tab"><div class="empty">Đang tải…</div></div>
-    <div id="tab-logs" class="tab">
-      <div class="row2"><select id="log-name" class="inp grow"></select><button class="btn sm" id="log-refresh">↻</button></div>
-      <pre class="log" id="log-text">…</pre>
-    </div>
+    <nav class="tabs" id="tabs"><button data-tab="viec" class="on">📋 Việc</button></nav>
+    <div id="tab-viec" class="tab on"><div class="empty">Đang tải…</div></div>
   </section>
  </div>
   <section class="chat glass" id="chat">
@@ -396,8 +395,19 @@ html[data-fx=off] *,html[data-fx=off] *::before,html[data-fx=off] *::after{anima
   <button class="icon-btn close" id="drawer-close" title="Đóng (Esc)" aria-label="Đóng">✕</button>
   <div class="dbody" id="agent-panel"></div>
 </aside>
+<aside class="drawer" id="sysdrawer" aria-label="Hệ thống">
+  <button class="icon-btn close" id="sys-close" title="Đóng (Esc)" aria-label="Đóng">✕</button>
+  <div class="dbody">
+    <h3 class="sys-title" id="sys-title"></h3>
+    <div id="tab-overview" class="tab"><div class="empty">Đang tải…</div></div>
+    <div id="tab-logs" class="tab">
+      <div class="row2"><select id="log-name" class="inp grow"></select><button class="btn sm" id="log-refresh">↻</button></div>
+      <pre class="log" id="log-text">…</pre>
+    </div>
+  </div>
+</aside>
 <nav class="mnav" id="mnav">
-  <button data-pane="room" class="on">🛰 Phòng</button><button data-pane="chat">💬 Trò chuyện</button><button data-pane="info">◎ Thông tin</button>
+  <button data-pane="room" class="on">🛰 Phòng</button><button data-pane="chat">💬 Trò chuyện</button><button data-pane="info">📋 Việc</button>
 </nav>
 <div id="modal" class="modal" hidden><div class="sheet" role="dialog" aria-modal="true"></div></div>
 <div id="login" class="login" hidden>
@@ -813,7 +823,8 @@ function renderRoom() {
   for (const [n, el] of desks) if (!seen.has(n)) { el.remove(); desks.delete(n); }
   const busy = agents.filter(a => a.busy);
   setText($("#room-title"), `${agents.length} agent · ${busy.length ? busy.length + " đang làm việc" : "tất cả đang nghỉ"}`);
-  $("#chip-busy").innerHTML = `<i class="dot ${busy.length ? "busy" : "ok"}"></i><span><b>${busy.length}</b> đang làm · ${agents.length} agent</span>`;
+  $("#chip-busy").innerHTML = `<i class="dot ${busy.length ? "busy" : "ok"}"></i><span><b>${busy.length}</b><span class="lbl"> đang làm · </span><span class="sl">/</span>${agents.length}<span class="lbl"> agent</span></span>`;
+  $("#chip-busy").title = `${busy.length} đang làm · ${agents.length} agent`;
   const tok = agents.reduce((s, a) => s + (a.tok || 0), 0), usd = agents.reduce((s, a) => s + (a.usd || 0), 0);
   $("#chip-tok").innerHTML = `<b>${fmtTok(tok)}</b> token${usd ? ` · <b>$${usd.toFixed(2)}</b>` : ""}`;
   $("#chip-tg").innerHTML = `<i class="dot ${tgOk ? "ok" : "bad"}"></i>Telegram`;
@@ -838,16 +849,22 @@ let tab = "";
 const infoVisible = () => $("#info").offsetParent !== null;
 const drawerOpen = () => $("#drawer").classList.contains("open");
 function closeDrawer() { $("#drawer").classList.remove("open"); selected = null; renderRoom(); }
-function showTab(t) {
-  tab = t;
-  $$("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
-  $$("#info .tab").forEach(d => d.classList.toggle("on", d.id === "tab-" + t));
+function showTab(t) { tab = t; refreshTab(); }
+function refreshTab() {
+  if (sysOpen()) sysTab === "overview" ? loadOverview() : loadLogs();
+  if (infoVisible() && tab === "viec") loadViec();
+}
+/* Hệ thống, Nhật ký: popup toàn màn hình như chi tiết agent */
+let sysTab = "";
+const sysOpen = () => $("#sysdrawer").classList.contains("open");
+function openSys(t) {
+  sysTab = t;
+  $("#sys-title").textContent = t === "overview" ? "◎ Hệ thống" : "≡ Nhật ký";
+  $$("#sysdrawer .tab").forEach(d => d.classList.toggle("on", d.id === "tab-" + t));
+  $("#sysdrawer").classList.add("open");
   refreshTab();
 }
-function refreshTab() {
-  if (!infoVisible()) return;
-  if (tab === "overview") loadOverview(); else if (tab === "logs") loadLogs(); else if (tab === "viec") loadViec();
-}
+function closeSys() { $("#sysdrawer").classList.remove("open"); sysTab = ""; clearTimeout(zaloTimer); }
 function showPane(p) {
   document.body.dataset.pane = p;
   if (p === "chat" && stuck) toBottom();  // khung chat vừa hiện (điện thoại): về tin mới nhất
@@ -941,7 +958,7 @@ async function loadZalo() {
   });
   const live = ["qr", "qr2", "scanned"].includes(z.state);  // mã thứ 2 chỉ sống vài giây: hỏi dày hơn
   if (live || ["installing", "starting"].includes(z.state) || (z.logged && !z.running) || (z.running && z.state !== "on") || /^(đang|chờ)/.test(z.sync || ""))
-    zaloTimer = setTimeout(() => document.contains(el) && loadZalo(), live ? 1000 : 2500);
+    zaloTimer = setTimeout(() => sysTab === "overview" && loadZalo(), live ? 1000 : 2500);
 }
 async function loadOverview() {
   try { sys = await api("api/system"); } catch (e) { return; }
@@ -1181,7 +1198,13 @@ $$("#quick button").forEach(b => b.onclick = () => sendText(b.textContent));
 $$("#tabs button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 $$("#mnav button").forEach(b => b.onclick = () => { showPane(b.dataset.pane); refreshTab(); });
 $("#drawer-close").onclick = closeDrawer;
-document.addEventListener("keydown", e => { if (e.key === "Escape" && $("#modal").hidden && drawerOpen()) closeDrawer(); });
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape" || !$("#modal").hidden) return;
+  if (sysOpen()) closeSys(); else if (drawerOpen()) closeDrawer();
+});
+$("#sys-close").onclick = closeSys;
+$("#btn-sys").onclick = () => openSys("overview");
+$("#btn-logs").onclick = () => openSys("logs");
 $("#log-name").onchange = loadLogs;
 $("#log-refresh").onclick = loadLogs;
 $("#btn-settings").onclick = openSettings;
@@ -1202,7 +1225,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) refr
 setInterval(() => {  // tổng quan chạy git log nên chỉ tải khi mở thẻ
   if (!authed || document.hidden) return;
   if (drawerOpen()) loadAgentDetail();
-  if ((tab === "logs" || tab === "viec") && infoVisible()) refreshTab();
+  if (sysTab === "logs" || (tab === "viec" && infoVisible())) refreshTab();
 }, 4000);
 setInterval(() => setText($("#clock"), new Date().toLocaleTimeString("vi-VN", {hour12: false})), 1000);
 
