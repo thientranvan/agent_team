@@ -273,6 +273,9 @@ body.offline .banner{display:block}
 .file-row:hover{background:rgba(62,232,255,.08)} .file-row .file-ico{font-size:18px} .file-row .muted{font-size:11.5px;white-space:nowrap;font-family:var(--mono)}
 details summary{cursor:pointer;font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:2px;color:var(--cyan);font-weight:600}
 details[open] summary{margin-bottom:8px}
+.talk details{border-bottom:1px solid var(--line);padding:5px 0}
+.talk summary{text-transform:none;letter-spacing:0;font-family:inherit;font-size:12.5px;line-height:1.45;font-weight:400;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.talk .out{color:var(--cyan)} .talk .in{color:var(--violet)}
 .empty{color:var(--muted);text-align:center;padding:40px 16px}
 .plan{margin:0;padding-left:18px} .plan li{margin-bottom:4px;overflow-wrap:anywhere}
 .todo{list-style:none;margin:0;padding:0} .todo li{padding:5px 0 5px 18px;position:relative;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
@@ -895,6 +898,7 @@ function buildAgentPanel() {
       <div class="row2" style="margin-top:8px"><label class="check"><input type="checkbox" id="ad-new"> Việc mới (mở phiên mới)</label><button class="btn primary sm" id="ad-send">Giao việc</button></div>
     </section>`}
     <section class="card"><h4>Tiến độ gần nhất</h4><pre class="log" id="ad-progress">…</pre></section>
+    <section class="card"><h4>💬 Trao đổi <span class="muted">(mới nhất trên cùng)</span></h4><div id="ad-talk" class="talk"></div></section>
     <section class="card"><h4>Sản phẩm <span id="ad-nfiles"></span></h4><div id="ad-files" class="files"></div></section>
     <section class="card"><details><summary>Sổ tay (NOTES.md)</summary><pre class="log" id="ad-notes"></pre></details></section>
     <section class="card danger"><h4>Thao tác</h4><div class="btns">
@@ -926,6 +930,7 @@ function buildAgentPanel() {
   };
   renderRoom(); loadAgentDetail();
 }
+const TALK_KIND = {task: "giao việc", report: "báo cáo", note: "ghi chú", reply: "trả lời", pulse: "nhịp định kỳ", watch: "theo dõi", tmux: "tmux"};
 async function loadAgentDetail() {
   if (!selected || !$("#ad-progress")) return;
   let d; try { d = await api("api/agent?name=" + encodeURIComponent(selected)); } catch (e) { return; }
@@ -934,6 +939,16 @@ async function loadAgentDetail() {
   logInto(pr, d.progress); if (stick) pr.scrollTop = pr.scrollHeight;
   $("#ad-brief").innerHTML = d.brief ? `<p class="hint"><b>Việc gần nhất:</b> ${esc(d.brief.slice(0, 400))}</p>` : "";
   $("#ad-notes").textContent = d.notes || "(trống)";
+  const tk = $("#ad-talk"), key = selected + (d.talk.at(-1)?.t || 0);
+  if (tk.dataset.key !== key) {  // vẽ lại chỉ khi có tin mới: giữ tin đang mở
+    const open = new Set([...tk.querySelectorAll("details[open]")].map(x => x.dataset.t));
+    const nm = n => n === "user" ? "👤 Người dùng" : (a => a ? a.icon + " " + a.label : n)(agents.find(x => x.name === n));
+    tk.dataset.key = key;
+    tk.innerHTML = d.talk.slice().reverse().map(e => { const out = e.from === selected;
+      return `<details data-t="${e.t}"${open.has(String(e.t)) ? " open" : ""}><summary><span class="muted">${hhmm(e.t)} ${new Date(e.t * 1000).toLocaleDateString("vi-VN", {day: "2-digit", month: "2-digit"})}</span>
+        <b class="${out ? "out" : "in"}">${out ? "→ gửi" : "← nhận từ"} ${esc(nm(out ? e.to : e.from))}</b> <span class="muted">${esc(TALK_KIND[e.kind] || e.kind)}</span> · ${esc(e.text.slice(0, 160))}</summary>
+        <pre class="log">${esc(e.text)}</pre></details>`; }).join("") || `<p class="hint">Chưa có trao đổi nào.</p>`;
+  }
   $("#ad-nfiles").textContent = d.files.length ? `(${d.files.length})` : "";
   $("#ad-files").innerHTML = d.files.map(f => `<a class="file-row" href="${fileUrl(f.path)}" target="_blank" rel="noopener">
       <span class="file-ico">${fileIcon(f.name)}</span><span class="grow">${esc(f.name)}</span><span class="muted">${fmtSize(f.size)} · ${ago(f.t)}</span></a>`).join("")

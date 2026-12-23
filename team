@@ -22,7 +22,7 @@
 
 Cấu hình: .env (xem .env.example). Trong chat: bàn phím menu, /status /log /stop /reset /help.
 """
-import argparse, fcntl, hashlib, hmac, html, io, itertools, json, mimetypes, os, plistlib, re, secrets, shlex, shutil, signal
+import argparse, collections, fcntl, hashlib, hmac, html, io, itertools, json, mimetypes, os, plistlib, re, secrets, shlex, shutil, signal
 import socket, subprocess, sys, tarfile, tempfile, threading, time, uuid, webbrowser
 from datetime import datetime, timedelta
 import urllib.error, urllib.parse, urllib.request
@@ -75,6 +75,7 @@ STRICT_NOTE = ("\n\n🛡 <b>Chế độ nghiêm ngặt</b> (tùy chọn, riêng 
                "chỉ nên bật khi sai là hậu quả lớn (pháp lý, tiền bạc).")
 LOG_MAX = 10 * 2**20
 CHATLOG, CHAT_MAX = STATE / "chat.jsonl", 5 * 2**20  # toàn bộ cuộc chat, giao diện web đọc để hiện giống hệt Telegram
+TALK = STATE / "talk.jsonl"  # mọi tin giữa người dùng, agent, phiên tmux: panel agent hiện nó nghe gì, nói gì
 WEB_HOST, WEB_PORT = E("WEB_HOST", "127.0.0.1"), int(E("WEB_PORT", "8765"))  # 0.0.0.0 = mở cho mạng LAN; cổng 0 = tắt web
 WEB_USER = E("WEB_USER", "").strip().lower()  # tên đăng nhập web; cũng là tên hệ thống trên cổng PORTAL
 PORTAL = re.sub(r"^https?://|/+$", "", E("PORTAL", "").strip())  # cổng quản trị qua Internet, vd agent.3ftool.com
@@ -127,7 +128,9 @@ Mỗi lượt bạn nhận các mục [VIỆC TỪ ...], [BÁO CÁO TỪ ...] ho
 
 ## Trao đổi
 - Câu trả lời cuối lượt TỰ ĐỘNG gửi về người giao việc. Không cần `team send` ngược lại.
-- Cần agent khác giúp: `team list` xem ai phụ trách gì, rồi `team send TÊN "câu hỏi/việc"`. Trả lời của họ đến ở lượt sau dạng [BÁO CÁO TỪ TÊN]. Gửi xong mà chưa làm tiếp được thì kết thúc lượt bằng đúng một dòng: (im lặng)
+- Cần thông tin, dữ liệu, file, ý kiến chuyên môn của mảng khác cho việc đang làm: hỏi THẲNG agent đó, không cần qua trợ lý (`team list` xem ai phụ trách gì, rồi `team send TÊN "câu hỏi"`). Trả lời của họ đến ở lượt sau dạng [BÁO CÁO TỪ TÊN]. Gửi xong mà chưa làm tiếp được thì kết thúc lượt bằng đúng một dòng: (im lặng)
+- Không nhờ agent khác làm thay cả việc, không giao việc mới, không đổi mục tiêu; nhờ ghi/sửa dữ liệu thật, gửi tin ra ngoài chỉ khi lời giao của bạn đã cho phép. Cần những thứ đó thì ghi vào **Đề xuất** cho người giao việc quyết.
+- Agent khác (không phải trợ lý) hỏi bạn: trả lời đúng câu hỏi, ngắn. Họ nhờ việc lớn, ngoài mảng, hay đụng dữ liệu thật mà không nói rõ ai đã cho phép thì không làm, trả lời là cần trợ lý giao.
 - Nhận yêu cầu sửa: sửa HẾT các điểm, tự kiểm tra lại trước khi báo.
 - Sản phẩm Word/slide/Excel: trước khi báo, `soffice --headless --convert-to pdf --outdir /tmp/qa-{name} FILE` rồi xem ảnh trang (`pdftoppm -png -r 60`) để tự sửa chữ tràn, bảng lệch, vỡ bố cục.
 
@@ -290,18 +293,44 @@ def tg(method, data, files=None, timeout=30):
         return json.load(r)["result"]
 
 
-def chatlog(**e):
-    """Ghi 1 sự kiện của cuộc chat (tin bot, tin người dùng, file, sửa tin) để giao diện web hiện giống hệt Telegram."""
+def append(path, e):
+    """Ghi 1 dòng jsonl (kèm giờ); quá CHAT_MAX thì giữ 1 bản cũ .jsonl.1."""
     e["t"] = time.time()
     try:
         STATE.mkdir(parents=True, exist_ok=True)
-        if CHATLOG.exists() and CHATLOG.stat().st_size > CHAT_MAX:
-            os.replace(CHATLOG, CHATLOG.with_suffix(".jsonl.1"))
-        with open(CHATLOG, "a") as f:
+        if path.exists() and path.stat().st_size > CHAT_MAX:
+            os.replace(path, path.with_suffix(".jsonl.1"))
+        with open(path, "a") as f:
             fcntl.flock(f, fcntl.LOCK_EX)  # nhiều tiến trình (gateway, runner) cùng ghi
             f.write(json.dumps(e, ensure_ascii=False) + "\n")
     except OSError as err:
-        print(f"[chatlog lỗi: {err}]", file=sys.stderr, flush=True)
+        print(f"[{path.name} lỗi: {err}]", file=sys.stderr, flush=True)
+
+def chatlog(**e):
+    """Ghi 1 sự kiện của cuộc chat (tin bot, tin người dùng, file, sửa tin) để giao diện web hiện giống hệt Telegram."""
+    append(CHATLOG, e)
+
+def talk(frm, to, kind, text):
+    append(TALK, {"from": frm, "to": to, "kind": kind, "text": clip(text, 6000)})
+
+def talks(name, n=40):
+    """n tin gần nhất agent name gửi hoặc nhận (đọc 1 MB cuối file: panel tải lại mỗi 4 giây)."""
+    try:
+        size = TALK.stat().st_size
+        with open(TALK, "rb") as f:
+            f.seek(max(0, size - 2**20))
+            lines = f.read().decode(errors="replace").splitlines()[1 if size > 2**20 else 0:]
+    except OSError:
+        return []
+    out = collections.deque(maxlen=n)
+    for line in lines:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if name in (e.get("from"), e.get("to")):
+            out.append(e)
+    return list(out)
 
 
 def say(text, buttons=None, edit=None, log=True):
@@ -456,6 +485,7 @@ def enqueue(to, text, frm, kind, hops, start=True):
         (QUEUE / to).mkdir(parents=True, exist_ok=True)
         msg = {"from": frm, "text": text, "kind": kind, "hops": hops}
         (QUEUE / to / f"{time.time_ns()}.json").write_text(json.dumps(msg, ensure_ascii=False))
+        talk(frm, to, kind, text)
         if start and not alive(a.get("pid")):
             LOGS.mkdir(exist_ok=True)
             log = LOGS / f"{to}.log"
@@ -664,6 +694,7 @@ def tmux_send(target, text=None, host=None, wait=False, limit=WAIT_MAX, every=15
         else:
             sys.exit(f"đã dán và bấm Enter 3 lần mà chưa thấy chạy. Màn hình:\n{screen(15)}")
         print("đã gửi, đang chạy")
+        talk(ME, f"tmux {target}" + (f" @{host}" if host else ""), "tmux", text)
     if not wait:
         if not text:
             print(screen())  # không giao, không chờ: chỉ xem màn hình
@@ -673,7 +704,8 @@ def tmux_send(target, text=None, host=None, wait=False, limit=WAIT_MAX, every=15
         if time.time() - t0 + every > limit:
             sys.exit(f"{screen()}\n(chờ {limit}s chưa xong; gọi lại `team tmux {target} --wait` để chờ tiếp)")
         time.sleep(every)
-    print(screen())
+    print(scr := screen())
+    talk(f"tmux {target}" + (f" @{host}" if host else ""), ME, "tmux", scr)
 
 
 def status_view():
@@ -869,6 +901,9 @@ def digest(name, tr, since):
     for key, head in (("read", "Đọc file"), ("write", "Ghi/sửa file"), ("web", "Mở web")):
         if tr[key]:
             out.append(f"{head}: {ls(tr[key])}")
+    sent = collections.Counter(e["to"] for e in talks(name, 200) if e["from"] == name and e["t"] >= since)
+    if sent:  # agent hỏi thẳng nhau: người giao việc vẫn biết nó đã nhắn ai
+        out.append("Đã nhắn: " + ", ".join(f"{k} ({v} tin)" for k, v in sent.items()) + " · nội dung: panel agent, mục Trao đổi")
     d = adir(name)
     try:  # sản phẩm thật sự thay đổi trong lượt (kể cả ghi bằng lệnh shell)
         new = [f.relative_to(d) for f in sorted((d / "out").rglob("*")) if f.is_file() and f.stat().st_mtime >= since]
@@ -969,6 +1004,7 @@ def route(name, owners, result, status, hops, secs, acc=None):
     """Kết quả 1 lượt: hiện trong chat + gửi về (các) người đã giao việc."""
     ok = status == "xong"
     if "user" in owners:  # trả lời thẳng người dùng: hiện đầy đủ
+        talk(name, "user", "reply" if ok else status, result)
         head = "" if name == MAIN and ok else f"💬 {who(name)}" + ("" if ok else f" ⚠️ {esc(status)}") + "\n"
         offer = OFFER.search(result) if name == MAIN else None
         if CONFIRM in result:  # đề xuất việc mới: kèm nút xác nhận; trợ lý thấy việc hệ trọng thì thêm nút nghiêm ngặt
@@ -1703,7 +1739,7 @@ def api_agent(q):
     out, notes = adir(n) / "out", adir(n) / "NOTES.md"
     files = [f for f in itertools.islice(out.rglob("*"), 3000) if f.is_file()] if out.exists() else []
     files = sorted(files, key=lambda f: -f.stat().st_mtime)[:60]
-    return {"progress": progress(n, 40), "brief": a.get("brief", ""), "owners": a.get("owners", []),
+    return {"progress": progress(n, 40), "brief": a.get("brief", ""), "owners": a.get("owners", []), "talk": talks(n),
             "notes": notes.read_text()[:20000] if notes.exists() else "",
             "files": [{"path": str(f.resolve()), "name": str(f.relative_to(out)), "size": f.stat().st_size,
                        "t": f.stat().st_mtime} for f in files]}

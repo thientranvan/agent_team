@@ -10,6 +10,7 @@ TMP = Path(tempfile.mkdtemp())  # test không bao giờ đụng state/ thật, k
 team.STATE, team.LOGS, team.AGENTS, team.KB, team.UPLOADS = (TMP / d for d in ("state", "logs", "agents", "kb", "uploads"))
 team.QUEUE, team.REG, team.PLAN = team.STATE / "queue", team.STATE / "registry.json", team.STATE / "plan.json"
 team.CHATLOG = team.STATE / "chat.jsonl"
+team.TALK = team.STATE / "talk.jsonl"
 team.TOKEN = team.CHAT_ID = team.WEB_USER = team.PORTAL = team.PORTAL_CODE = ""  # bỏ cấu hình thật của máy
 m1, m2 = team.tg("sendMessage", {})["message_id"], team.tg("sendMessage", {})["message_id"]
 assert m1 < m2, (m1, m2)  # chưa có bot: không gọi Telegram, id tin tự đánh tăng dần
@@ -603,3 +604,16 @@ for drive, tip in (("/run/user/1000/gvfs", True), ("~/Library/CloudStorage", Fal
     team.write_role("doc", "đọc tài liệu")
     assert ("gio list" in (team.AGENTS / "doc" / "CLAUDE.md").read_text()) == tip, drive
 print("ok drive")
+
+# trao đổi: mọi tin vào hàng đợi được ghi lại, panel agent hiện nó nghe/nói gì; báo cáo kèm «Đã nhắn» khi agent hỏi thẳng nhau
+team.REG.write_text(json.dumps({n: {"cli": "claude", "role": n, "status": "idle"} for n in ("van-ban", "zalo")}))
+t0 = team.time.time() - 1
+assert team.enqueue("zalo", "gửi file BCTT cho chị Nhung", "van-ban", "task", 1, start=False)
+team.talk("zalo", "user", "reply", "đã gửi")
+got = team.talks("zalo")
+assert [(e["from"], e["to"], e["kind"]) for e in got[-2:]] == [("van-ban", "zalo", "task"), ("zalo", "user", "reply")], got
+assert team.talks("van-ban")[-1]["text"] == "gửi file BCTT cho chị Nhung" and not team.talks("slide-khac")
+assert team.api_agent({"name": "zalo"})["talk"][-1]["text"] == "đã gửi"
+tr = {"n": {}, "fail": [], "read": [], "write": [], "web": []}
+assert "Đã nhắn: zalo (1 tin)" in team.digest("van-ban", tr, t0) and "Đã nhắn" not in team.digest("van-ban", tr, team.time.time() + 1)
+print("ok talk")
