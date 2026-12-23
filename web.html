@@ -8,7 +8,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect x='8' y='8' width='84' height='84' rx='20' fill='%232f6fe4'/><rect x='24' y='30' width='52' height='40' rx='12' fill='white'/><rect x='31' y='39' width='38' height='18' rx='9' fill='%2318264f'/><circle cx='42' cy='48' r='4' fill='%235ee3ff'/><circle cx='58' cy='48' r='4' fill='%235ee3ff'/></svg>">
 <style>
 :root{
-  --bg:#05070d;--glass:rgba(14,21,40,.62);--glass2:rgba(20,30,56,.7);--solid:#0b1120;--line:rgba(120,160,255,.13);--line2:rgba(120,170,255,.26);
+  --bg:#05070d;--glass:rgba(14,21,40,.74);--glass2:rgba(20,30,56,.7);--solid:#0b1120;--line:rgba(120,160,255,.13);--line2:rgba(120,170,255,.26);
   --text:#e6edf7;--muted:#8391ab;--cyan:#3ee8ff;--blue:#4c8dff;--violet:#a06bff;--pink:#ff5ec4;--ok:#3ff2a0;--warn:#ffc44d;--bad:#ff5b6e;
   --accent:var(--cyan);--accent2:var(--blue);--r:18px;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--chatw:clamp(440px,43vw,720px);color-scheme:dark;
 }
@@ -23,7 +23,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 ::selection{background:rgba(62,232,255,.3)}
 ::-webkit-scrollbar{width:10px;height:10px} ::-webkit-scrollbar-thumb{background:rgba(120,160,255,.18);border-radius:10px;border:3px solid transparent;background-clip:padding-box}
 .muted{color:var(--muted)} .mono{font-family:var(--mono);font-size:12.5px} .grow{flex:1;min-width:0} .ok{color:var(--ok)} .bad{color:var(--bad)}
-.glass{background:var(--glass);border:1px solid var(--line);border-radius:var(--r);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 20px 60px -30px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.04)}
+.glass{background:var(--glass);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 20px 60px -30px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.04)}
 .eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:2.5px;text-transform:uppercase;color:var(--cyan);opacity:.85}
 /* nút */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid var(--line2);background:rgba(30,44,80,.45);padding:8px 14px;border-radius:12px;cursor:pointer;white-space:nowrap;transition:all .18s}
@@ -36,7 +36,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .icon-btn:hover{background:rgba(120,160,255,.1);color:var(--text)}
 /* thanh trên */
 .top{height:62px;flex:none;display:flex;align-items:center;gap:18px;padding:0 20px;position:relative;z-index:5;
-  background:linear-gradient(180deg,rgba(10,15,30,.85),rgba(10,15,30,.55));backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+  background:linear-gradient(180deg,rgba(10,15,30,.9),rgba(10,15,30,.7))}
 .top::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:linear-gradient(90deg,transparent,rgba(62,232,255,.55),rgba(160,107,255,.55),transparent)}
 .brand{display:flex;align-items:center;gap:12px;min-width:0}
 .brand svg{width:34px;height:34px;filter:drop-shadow(0 0 10px rgba(76,141,255,.6))}
@@ -186,8 +186,9 @@ body.offline .banner{display:block}
 .typing i{display:inline-block;width:4px;height:4px;border-radius:50%;background:currentColor;margin-left:3px;animation:blink 1.2s infinite}
 .typing i:nth-child(2){animation-delay:.2s} .typing i:nth-child(3){animation-delay:.4s}
 @keyframes blink{0%,80%,100%{opacity:.2}40%{opacity:1}}
-.msgs{flex:1;overflow:auto;padding:14px 16px 8px;display:flex;flex-direction:column;gap:7px}
+.msgs{contain:strict;flex:1;overflow:auto;padding:14px 16px 8px;display:flex;flex-direction:column;gap:7px}
 .day{align-self:center;margin:10px 0 4px} .day span{font-family:var(--mono);font-size:11px;letter-spacing:1px;color:var(--muted);padding:3px 12px;border-radius:99px;border:1px solid var(--line);background:rgba(20,30,56,.5)}
+.msg{contain:layout paint}  /* mỗi tin tự tính bố cục riêng */
 .msg{display:flex;flex-direction:column;max-width:88%;align-self:flex-start;animation:msgIn .3s ease-out}
 .msg.mine{align-self:flex-end}
 @keyframes msgIn{from{opacity:0;transform:translateY(6px)}}
@@ -221,7 +222,7 @@ body.offline .banner{display:block}
 .reply-bar[hidden]{display:none} .reply-bar .grow{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0} .reply-bar .icon-btn{width:28px;height:28px}
 .zqr{width:220px;max-width:100%;background:#fff;padding:8px;border-radius:12px;display:block;margin:8px 0}
 .composer{flex:none;display:flex;align-items:flex-end;gap:8px;padding:10px 16px 16px}
-.composer textarea{flex:1;resize:none;max-height:180px;min-height:44px;padding:11px 14px;border-radius:14px;border:1px solid var(--line2);background:rgba(8,12,24,.7);outline:none;line-height:1.45}
+.composer textarea{flex:1;resize:none;field-sizing:content;max-height:180px;min-height:44px;padding:11px 14px;border-radius:14px;border:1px solid var(--line2);background:rgba(8,12,24,.7);outline:none;line-height:1.45}
 .composer textarea:focus{border-color:rgba(62,232,255,.6);box-shadow:0 0 0 3px rgba(62,232,255,.12)}
 .composer .btn.primary{height:44px;border-radius:14px;padding:0 18px}
 .attach{height:44px;width:44px;border:1px solid var(--line2);background:rgba(8,12,24,.7);border-radius:14px}
@@ -545,8 +546,18 @@ async function press(data, mid, row) {
 }
 const nearBottom = () => msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 140;
 let stuck = true;  // đang ở cuối khung chat: tin mới tới thì cuộn theo
-const toBottom = () => { msgsEl.scrollTop = msgsEl.scrollHeight; requestAnimationFrame(() => { msgsEl.scrollTop = msgsEl.scrollHeight; }); };
-msgsEl.addEventListener("scroll", () => { if (msgsEl.clientHeight) stuck = nearBottom(); }, {passive: true});
+// tin ngoài màn hình chỉ có chiều cao ước lượng (content-visibility): vẽ xong thì cao thêm, cuộn tiếp tới khi chạm đáy
+function toBottom(n = 12) {
+  msgsEl.scrollTop = msgsEl.scrollHeight;
+  if (n) requestAnimationFrame(() => { if (stuck && msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight > 2) toBottom(n - 1); });
+}
+let lastTop = 0;  // chỉ người dùng kéo LÊN mới thôi bám đáy; hệ thống tự cuộn hay tin vừa vẽ cao thêm thì không tính
+msgsEl.addEventListener("scroll", () => {
+  if (!msgsEl.clientHeight) return;
+  const t = msgsEl.scrollTop;
+  if (nearBottom()) stuck = true; else if (t < lastTop) stuck = false;
+  lastTop = t;
+}, {passive: true});
 let quote = null;  // {reply: cả tin, quote: đoạn bôi đen}
 function replyTo(b) {
   const sel = getSelection(), part = sel && !sel.isCollapsed && b.contains(sel.anchorNode) ? sel.toString().trim() : "";
@@ -703,9 +714,10 @@ function fx(e, el) {  // el: bong bóng của tin này trong khung trò chuyện
 /* ---- nền mạng nơ-ron trong phòng điều hành: nút trôi chậm, nối các nút gần nhau, xung chạy theo dây rồi lan tiếp sang nút kề.
    Càng nhiều agent đang làm thì xung càng dày. ~30 khung/giây; tab ẩn, phòng ẩn hoặc máy đặt giảm chuyển động thì nghỉ ---- */
 const net = $("#net"), nctx = net.getContext("2d");
-let nodes = [], pulses = [], netT = 0;
+let nodes = [], pulses = [], netT = 0, netW = 0, netH = 0;
 function netSize() {
   const r = net.getBoundingClientRect(), k = devicePixelRatio || 1;
+  netW = r.width; netH = r.height;  // ẩn (điện thoại đang ở khung khác) thì 0: thôi vẽ
   net.width = r.width * k; net.height = r.height * k; nctx.setTransform(k, 0, 0, k, 0, 0);
   const n = Math.max(14, Math.min(64, Math.round(r.width * r.height / 6000)));
   nodes = Array.from({length: n}, () => ({x: Math.random() * r.width, y: Math.random() * r.height, vx: (Math.random() - .5) * .32, vy: (Math.random() - .5) * .32, hot: 0}));
@@ -715,9 +727,9 @@ let netRun = false;
 function netFrame(t) {
   if (still()) { netRun = false; return; }  // tắt hiệu ứng: dừng hẳn vòng vẽ, không thức dậy mỗi khung hình
   requestAnimationFrame(netFrame);
-  if (t - netT < 33 || document.hidden || !net.offsetParent) return;
+  if (t - netT < 33 || document.hidden || !netW) return;
   netT = t;
-  const w = net.clientWidth, h = net.clientHeight, D = 150, links = [], born = [];
+  const w = netW, h = netH, D = 150, links = [], born = [];
   const dot = (x, y, r, c) => { nctx.fillStyle = c; nctx.beginPath(); nctx.arc(x, y, r, 0, 7); nctx.fill(); };
   nctx.clearRect(0, 0, w, h); nctx.lineWidth = 1.1;
   for (const p of nodes) { p.x += p.vx; p.y += p.vy; if (p.x < 0 || p.x > w) p.vx *= -1; if (p.y < 0 || p.y > h) p.vy *= -1; p.hot *= .94; }
@@ -1159,7 +1171,8 @@ function openSpawn() {
 function showLogin() { authed = false; $("#login").hidden = false; setTimeout(() => $("#pw").focus(), 50); }
 
 /* ---- gửi tin, gửi file ---- */
-function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 180) + "px"; }
+const FIT = CSS.supports("field-sizing", "content");  // trình duyệt cũ (Firefox, Safari cũ) mới cần tự đo
+function autosize() { if (FIT) return; input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 180) + "px"; }
 async function sendText(text) {
   try { await api("api/send", {text, ...quote}); clearReply(); stuck = true; toBottom(); return true; }
   catch (e) { if (e.message !== "auth") toast(e.message, true); return false; }
