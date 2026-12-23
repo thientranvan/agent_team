@@ -962,6 +962,8 @@ def turn(name, a, prompt, hops, slash=False):
         cmd += ([sid] if sid else []) + ["-"]
     print(f"\n===== {datetime.now():%d/%m/%Y %H:%M:%S} {'NÉN BỘ NHỚ PHIÊN' if slash else 'LƯỢT MỚI'} ({setting(a)}{'' if sid else ', phiên mới'})\n{prompt}\n", file=sys.stderr, flush=True)
     env = dict(os.environ, TEAM_AGENT=name, TEAM_HOPS=str(hops))
+    # bộ đệm 1 giờ: lượt cách nhau 5–60 phút đọc lại phiên thay vì ghi lại cả phiên (đắt gấp ~4 lần); .env đặt khác thì theo .env
+    env.setdefault("CLAUDE_CODE_PROMPT_CACHE_TTL", "1h")
     limit = ASSISTANT_TIMEOUT if name == MAIN else TASK_TIMEOUT
     result, status, timed_out, known = "", "xong", [], sid
     acc = {"tok": 0, "usd": 0.0, "ctx": 0, "tr": {"n": {}, "ids": {}, "read": {}, "write": {}, "web": {}, "fail": []}}
