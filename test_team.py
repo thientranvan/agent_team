@@ -11,6 +11,7 @@ team.STATE, team.LOGS, team.AGENTS, team.KB, team.UPLOADS = (TMP / d for d in ("
 team.QUEUE, team.REG, team.PLAN = team.STATE / "queue", team.STATE / "registry.json", team.STATE / "plan.json"
 team.CHATLOG = team.STATE / "chat.jsonl"
 team.TALK = team.STATE / "talk.jsonl"
+team.ZALO = team.STATE / "zalo"  # không bao giờ gọi cầu nối Zalo thật
 team.TOKEN = team.CHAT_ID = team.WEB_USER = team.PORTAL = team.PORTAL_CODE = ""  # bỏ cấu hình thật của máy
 m1, m2 = team.tg("sendMessage", {})["message_id"], team.tg("sendMessage", {})["message_id"]
 assert m1 < m2, (m1, m2)  # chưa có bot: không gọi Telegram, id tin tự đánh tăng dần
@@ -677,3 +678,72 @@ team.web_send({"text": "ok"})
 assert got[-1] == "ok"
 team.to_main, team.say, team.chatlog, team.dispatch_cmd = real
 print("ok reply")
+
+# Zalo: đầu mối nhắn = như Telegram; trả lời trợ lý / file tới Zalo khi đã ghép; agent đọc/gửi theo quyền
+import contextlib, io as _io
+team.ZALO.mkdir(parents=True, exist_ok=True)
+got, said, tells = [], [], []
+real = team.to_main, team.say, team.chatlog, team.zalo_api, team.on_button, team.ME, team.ZALO_AGENT
+team.to_main, team.say, team.chatlog = got.append, (lambda t, *a, **k: said.append(t)), (lambda **e: said.append(e))
+team.zalo_api = lambda path, d=None, timeout=0: tells.append((path, d)) or {}
+team.on_button = lambda data, mid: got.append(("btn", data))
+team.zalo_tell("**Slide**: đạt", bg=False)
+assert tells == [], "chưa ghép đầu mối thì không gửi Zalo"
+(team.ZALO / "port.json").write_text("{}")
+team.zst(owner="123", owner_name="Tôi")
+team.zalo_tell("**Slide**: đạt, xem [link](https://x.y)", ["/tmp/a.pdf"], bg=False)
+assert tells[-1] == ("/owner", {"text": "Slide: đạt, xem link (https://x.y)", "files": ["/tmp/a.pdf"]}), tells
+team.zalo_in({"ev": "cmd", "text": "sửa mục 3", "quote": "Báo cáo xong\nmục 3"})
+assert got[-1] == "(Người dùng trả lời tin: «Báo cáo xong»)\nsửa mục 3", got
+team.PLAN.write_text("[]")
+team.zalo_in({"text": "OK"}); team.zalo_in({"text": "hủy"})
+assert got[-2:] == [("btn", "ok"), ("btn", "no")], got
+team.PLAN.unlink()
+team.zalo_in({"text": "ok"})
+assert got[-1] == "ok"
+f = TMP / "anh.jpg"; f.write_bytes(b"x")
+team.zalo_in({"text": "xem ảnh", "url": f.as_uri(), "file": "", "type": "chat.photo"})
+up = Path(got[-1].split("(Người dùng gửi file: ")[1].rstrip(")"))
+assert got[-1].startswith("xem ảnh\n") and up.read_bytes() == b"x" and up.parent == team.UPLOADS, got[-1]
+team.route("main", ["user"], "Đề xuất làm slide\n" + team.CONFIRM, "xong", 0, 1)
+team.time.sleep(0.2)  # route gửi Zalo ở luồng nền
+assert tells[-1][1]["text"].endswith("Nhắn «ok» để làm, «hủy» để bỏ.") and team.CONFIRM not in tells[-1][1]["text"], tells[-1]
+n = len(tells)
+team.route("zalo", ["user"], "agent trả lời thẳng", "xong", 0, 1)
+team.time.sleep(0.2)
+assert len(tells) == n, "chỉ trả lời của trợ lý tới Zalo"
+with (team.ZALO / "msgs.jsonl").open("w") as fh:
+    fh.write('{"t": 1798000000, "thread": "g1", "tname": "Team dò bài", "name": "Lan", "text": "lịch thi lớp 8", "url": "https://f/a.pdf"}\n')
+    fh.write('{"t": 1798000100, "thread": "u2", "tname": "Chị Nhung", "name": "Nhung", "text": "ok em", "quote": "gửi chị bản mới"}\n')
+def cli(*a, **k):
+    out = _io.StringIO()
+    with contextlib.redirect_stdout(out):
+        team.zalo_cli(*a, **k)
+    return out.getvalue()
+o = cli("read", ["dò bài"])
+assert "[Team dò bài · g1] Lan: lịch thi lớp 8 https://f/a.pdf" in o and "Nhung" not in o, o
+assert "(trả lời «gửi chị bản mới»)" in cli("read", [], n=1)
+team.ME = "slide"
+assert "đã gửi" in cli("send", ["u2", "dạ", "em", "gửi"]) and tells[-1] == ("/send", {"thread": "u2", "text": "dạ em gửi", "files": []})
+team.ZALO_AGENT = "zalo"
+for act in ("read", "send"):
+    try:
+        cli(act, ["u2", "x"]); assert False, "Zalo giao riêng: agent khác không dùng được"
+    except SystemExit:
+        pass
+team.ME = "main"
+assert "Lan" in cli("read", [])
+try:
+    cli("send", ["u2", "x"]); assert False, "trợ lý chỉ đọc khi Zalo đã giao riêng"
+except SystemExit:
+    pass
+(team.ZALO / "creds.json").write_text("{}")
+team.write_role("slide", "làm slide")
+assert "## Zalo" not in (team.adir("slide") / "CLAUDE.md").read_text()
+team.ZALO_AGENT = ""
+team.write_role("slide", "làm slide")
+assert "team zalo read" in (team.adir("slide") / "CLAUDE.md").read_text()
+team.zst(state="qr")
+assert team.api_zalo({})["state"] == "off", "tiến trình quét mã không còn thì không hiện mã cũ"
+team.to_main, team.say, team.chatlog, team.zalo_api, team.on_button, team.ME, team.ZALO_AGENT = real
+print("ok zalo")

@@ -218,6 +218,7 @@ body.offline .banner{display:block}
 .rep{border:0;background:none;color:inherit;opacity:.5;cursor:pointer;padding:0 0 0 10px;font-size:13px;line-height:1} .rep:hover,.rep:focus-visible{opacity:1}
 .reply-bar{flex:none;display:flex;align-items:center;gap:8px;margin:0 16px -4px;padding:6px 6px 6px 12px;border-left:3px solid var(--cyan);border-radius:10px;background:rgba(62,232,255,.07);font-size:13px;color:var(--muted)}
 .reply-bar[hidden]{display:none} .reply-bar .grow{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0} .reply-bar .icon-btn{width:28px;height:28px}
+.zqr{width:220px;max-width:100%;background:#fff;padding:8px;border-radius:12px;display:block;margin:8px 0}
 .composer{flex:none;display:flex;align-items:flex-end;gap:8px;padding:10px 16px 16px}
 .composer textarea{flex:1;resize:none;max-height:180px;min-height:44px;padding:11px 14px;border-radius:14px;border:1px solid var(--line2);background:rgba(8,12,24,.7);outline:none;line-height:1.45}
 .composer textarea:focus{border-color:rgba(62,232,255,.6);box-shadow:0 0 0 3px rgba(62,232,255,.12)}
@@ -910,6 +911,35 @@ $("#tab-viec").addEventListener("keydown", e => {
   else if (e.target === li && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); li.click(); }
   else if (e.target.tagName === "TEXTAREA" && e.key === "Enter" && (e.ctrlKey || e.metaKey)) viecDo(li, "send");
 });
+let zaloTimer;
+async function loadZalo() {
+  clearTimeout(zaloTimer);
+  const el = $("#zalo-card"); if (!el) return;
+  let z; try { z = await api("api/zalo"); } catch (e) { return; }
+  const b = (k, t, cls = "") => `<button class="btn sm ${cls}" data-z="${k}">${t}</button>`;
+  const warn = `<p class="hint">Dùng Zalo cá nhân như bot Telegram: nhắn giao việc cho trợ lý, agent đọc/gửi tin thay bạn. Đi qua thư viện không chính thức (zca-js): Zalo có thể khóa tài khoản dùng công cụ tự động. Mỗi tài khoản chỉ 1 phiên kiểu Zalo Web: mở Zalo Web hay công cụ khác cùng tài khoản là phiên này bị ngắt.</p>`;
+  let body;
+  if (!z.node) body = `<p>Cần cài Node.js 18+ trên máy này để dùng Zalo.</p>${warn}`;
+  else if (z.state === "installing") body = `<p>Đang cài thư viện Zalo (lần đầu, ~1 phút)…</p>`;
+  else if (z.state === "qr" && z.qr) body = `<p>Mở app Zalo trên điện thoại → <b>Quét mã QR</b>:</p><img class="zqr" alt="Mã QR đăng nhập Zalo" src="data:image/png;base64,${z.qr}"><p class="hint">Mã đổi sau ~100 giây.</p>`;
+  else if (z.state === "scanned") body = `<p>Đã quét${z.name ? " (" + esc(z.name) + ")" : ""}, bấm xác nhận đăng nhập trên điện thoại…</p>`;
+  else if (!z.logged) body = `${z.err ? `<p class="bad">${esc(z.err)}</p>` : "<p>Chưa đăng nhập.</p>"}${warn}<div class="btns">${b("login", "Đăng nhập bằng QR", "primary")}</div>`;
+  else {
+    const on = z.running && z.state === "on";
+    body = `<dl class="kv"><dt>Tài khoản</dt><dd>${esc(z.name || z.me || "?")} ${on ? '<span class="ok">● đang chạy</span>' : z.running ? '<span class="muted">● đang nối…</span>' : `<span class="bad">● ngắt</span> <span class="muted">${esc(z.err || "")}</span>`}</dd>
+      <dt>Ra lệnh</dt><dd>${z.owner ? `qua Zalo của <b>${esc(z.owner_name || z.owner)}</b>: nhắn ở đó = nhắn trợ lý` : z.pair ? `từ Zalo của bạn nhắn mã <b class="mono">${esc(z.pair)}</b> tới tài khoản này (đăng nhập chính Zalo của bạn thì nhắn vào «Cloud của tôi»)` : "chưa ghép"}</dd>
+      <dt>Agent dùng</dt><dd>${z.agent ? "chỉ " + esc(z.agent) : "mọi agent"} <span class="muted">(Thiết lập → Zalo)</span></dd></dl>
+      <div class="btns">${z.running ? "" : b("reconnect", "Kết nối lại", "primary")}${z.owner ? b("unpair", "Bỏ ghép") : ""}${b("logout", "Đăng xuất", "danger")}</div>`;
+  }
+  el.innerHTML = `<h4>Zalo</h4>${body}`;
+  $$("[data-z]", el).forEach(x => x.onclick = async () => {
+    const k = x.dataset.z;
+    if (k === "logout" && !await confirmBox("Đăng xuất Zalo khỏi hệ thống?", "Trợ lý thôi nhận lệnh qua Zalo, agent thôi đọc/gửi. Tin đã lưu vẫn giữ.", "Đăng xuất", true)) return;
+    await act("api/zalo", {action: k}); setTimeout(loadZalo, 800);
+  });
+  if (["installing", "qr", "scanned", "starting"].includes(z.state) || (z.logged && !z.running) || (z.running && z.state !== "on"))
+    zaloTimer = setTimeout(() => document.contains(el) && loadZalo(), 2500);
+}
 async function loadOverview() {
   try { sys = await api("api/system"); } catch (e) { return; }
   const rows = agents.map(a => `<tr><td>${esc(a.icon)} ${esc(a.label)}</td><td>${fmtTok(a.tok || 0)}</td><td>${a.usd ? "$" + a.usd.toFixed(2) : "–"}</td></tr>`).join("");
@@ -923,6 +953,7 @@ async function loadOverview() {
       ${sys.portal && sys.portal.on ? `<dt>Qua Internet</dt><dd>${sys.portal.up ? '<span class="ok">● đang mở</span>' : `<span class="bad">● chưa nối</span> <span class="muted">${esc(sys.portal.err || "đang nối…")}</span>`}</dd>` : ""}
       <dt>Thư mục</dt><dd class="mono">${esc(sys.root)}</dd>
     </dl></section>
+    <section class="card" id="zalo-card"><h4>Zalo</h4><p class="hint">Đang tải…</p></section>
     <section class="card"><h4>Mức sử dụng</h4><table class="tbl"><thead><tr><th>Agent</th><th>Token</th><th>Chi phí</th></tr></thead>
       <tbody>${rows}</tbody><tfoot><tr><td>Tổng</td><td>${fmtTok(sys.tok)}</td><td>${sys.usd ? "$" + sys.usd.toFixed(2) : "–"}</td></tr></tfoot></table>
       <p class="hint">Chi phí do Claude Code báo (quy đổi theo giá API); codex chỉ báo token.</p></section>
@@ -938,6 +969,7 @@ async function loadOverview() {
       <button class="btn sm" id="ov-restart">↻ Khởi động lại</button>
       <button class="btn sm" id="ov-logout">Đăng xuất</button>
     </div></section>`;
+  loadZalo();
   $("#ov-auto").onchange = e => act("api/system/autostart", {on: e.target.checked});
   $("#ov-update").onclick = e => { e.target.disabled = true; act("api/system/update", {}).finally(() => { e.target.disabled = false; }); };
   $("#ov-stopall").onclick = async () => { if (await confirmBox("Dừng mọi việc đang chạy?", "Các agent giữ nguyên trí nhớ, chỉ dừng việc hiện tại.", "Dừng tất cả", true)) act("api/system/stopall", {}); };

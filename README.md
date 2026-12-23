@@ -66,6 +66,13 @@ Trong Thiết lập → Giao diện web điền `WEB_USER` (tên đăng nhập, 
 - Mã đăng ký chỉ dùng cho máy của bạn hoặc người bạn tin: mọi hệ thống chung một tên miền, nên trang của một hệ thống mở trong trình duyệt đang đăng nhập hệ thống khác có thể gọi lệnh sang hệ thống đó. Cổng không cho đăng ký đè tên đã có của máy khác.
 - Chủ cổng xem/xóa tên: `sudo -u agentweb python3 /var/www/agents/portal.py list|remove TÊN` (trên server). Đổi `WEB_USER` thì máy tự tạo khóa mới và đăng ký tên mới; tên cũ xóa bằng lệnh trên.
 
+## Zalo (tùy chọn)
+Dùng Zalo cá nhân như bot Telegram, không cần API bên thứ ba. Cần Node.js 18+. Web → Hệ thống → Zalo → **Đăng nhập bằng QR** (lần đầu tự cài thư viện zca-js đúng phiên bản trong `package-lock.json`), quét bằng app Zalo.
+- Ra lệnh qua Zalo: thẻ Zalo hiện mã ghép 6 số; từ Zalo của bạn nhắn mã đó tới tài khoản đã đăng nhập (đăng nhập chính Zalo của bạn thì nhắn vào «Cloud của tôi»). Từ đó nhắn ở cuộc chat này là nhắn trợ lý (kèm ảnh/file, trả lời trích tin); trả lời của trợ lý và file `team file` cũng tới đây (mở đầu bằng 🤖). Đề xuất chờ xác nhận: nhắn «ok» / «hủy».
+- Agent: `team zalo threads [tên]`, `team zalo read [nhóm/người] -n 50 [--since 2026-12-24]`, `team zalo send ID "nội dung" [--file F]`. Mặc định mọi agent dùng được (trợ lý chỉ đọc); Thiết lập → `ZALO_AGENT` để giao riêng cho 1 agent.
+- Hệ thống chỉ thấy tin nhận được từ lúc đăng nhập (lưu ở `state/zalo/msgs.jsonl`, chỉ máy này). Phiên đăng nhập ở `state/zalo/creds.json`: ai có file này là vào được Zalo, giữ kín như mật khẩu.
+- Rủi ro: zca-js là thư viện không chính thức, Zalo có thể khóa tài khoản dùng công cụ tự động; mỗi tài khoản chỉ một phiên kiểu Zalo Web, mở Zalo Web hay công cụ khác (vd API 3ftool) cùng tài khoản thì phiên này bị ngắt và chờ bạn bấm **Kết nối lại** (không tự giành lại).
+
 ## Chuyển sang máy khác, sao lưu
 1. Máy cũ: `./team export` (hoặc trang quản trị → Thiết lập → ⬇ Xuất dữ liệu). Ra 1 file `agent-team-NGÀY-GIỜ.tgz` gồm mọi agent, sổ tay, nhật ký việc, sổ việc của trợ lý, lịch sử chat, file, kho chung, `.env`, và bộ nhớ phiên đang dùng của từng agent (agent nhớ việc đang dở). File có token bot, mật khẩu: giữ kín, đừng gửi qua chat.
 2. Máy mới: cài tool như trên, cài và đăng nhập `claude`/`codex`, bấm Thoát nếu hệ thống đã tự bật, rồi `./team import agent-team-....tgz`. Đường dẫn thư mục tool cũ trong dữ liệu tự đổi sang chỗ mới; dữ liệu đang có trên máy mới được xuất dự phòng trước khi thay.

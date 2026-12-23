@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "Chỉ dùng cho Zalo (zalo.mjs); cài khi bấm đăng nhập Zalo lần đầu",
+  "dependencies": {
+    "zca-js": "2.4.0"
+  }
+}
