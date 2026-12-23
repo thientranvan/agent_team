@@ -36,8 +36,8 @@ assert team.fmt({"from": "gateway", "kind": "watch", "text": "x"}).startswith("[
 assert team.fmt({"from": "gateway", "kind": "note", "text": "x"}).startswith("[GHI CHÚ HỆ THỐNG")
 # tóm tắt rẻ gửi thẳng người dùng; trợ lý chỉ bị đánh thức khi agent đứng im 3 lần báo liền, không theo nhận xét của model rẻ
 real_run, real_say, real_enq, real_prog = team.subprocess.run, team.say, team.enqueue, team.progress
-said, sent = [], []
-team.say = lambda text, buttons=None, edit=None: said.append(text)
+said, sent, edits = [], [], []
+team.say = lambda text, buttons=None, edit=None: said.append(text) or edits.append(edit) or {"message_id": 7}
 team.enqueue = lambda to, text, frm, kind, hops, start=True: sent.append((to, kind)) or True
 logs, asked = ["việc 1"], []
 team.progress = lambda n, k=10: logs[-1]
@@ -46,13 +46,14 @@ def fake_model(reply):
 fake_model("• Đã xong: a\n• Đang làm: b\n• Còn lại: c")
 team.report_progress("slide")
 assert "Đang làm: b" in said[-1] and sent == [] and "Còn lại" in asked[-1] and "ngôi thứ ba" in asked[-1], (said, sent)
-logs.append("việc 2")  # có hành động mới: lần sau chỉ nêu điều mới so với tin trước
+assert edits == [None], edits  # tin tiến độ đầu tiên của việc: tin mới
+logs.append("việc 2")  # có hành động mới: viết lại tin, sửa ngay tại tin cũ (không thêm tin mới vào chat)
 fake_model("• Đang làm: ngủ\nCẦN XEM: chờ lâu")
 team.report_progress("slide")
 assert sent == [] and "CẦN XEM" not in asked[-1], (said, sent)  # model rẻ có nói gì cũng không đánh thức trợ lý
-assert "Đang làm: b" in asked[-1] and "điều MỚI" in asked[-1], asked[-1]
-team.report_progress("slide")  # không có hành động mới: 1 dòng, không gọi model
-assert len(asked) == 2 and "chưa có gì mới" in said[-1] and sent == [], (asked, said)
+assert "Đang làm: b" in asked[-1] and "thay chỗ" in asked[-1] and edits[-1] == 7, (asked[-1], edits)
+team.report_progress("slide")  # không có hành động mới: không gọi model, giữ tóm tắt cũ trong tin
+assert len(asked) == 2 and "chưa có gì mới" in said[-1] and "ngủ" in said[-1] and edits[-1] == 7 and sent == [], (asked, said)
 team.ALERTED.clear()
 team.report_progress("slide")  # im 2 lần liền: chưa báo
 assert sent == [], sent
@@ -585,3 +586,12 @@ with contextlib.redirect_stdout(io.StringIO()):
 assert team.load()["slide"]["effort"] == "medium" and "pin" not in team.load()["slide"]
 team.say, team.enqueue = real_say, real_enq
 print("ok pin")
+
+# sổ việc dài (nạp vào mọi lượt trợ lý) thì lượt tổng kết sẵn có nhắc nén lại; ngắn thì im
+team.VIEC = TMP / "VIEC.md"
+team.VIEC.write_text("# Sổ việc\n- a · việc ngắn · đang làm\n")
+assert team.viec_note() == ""
+team.VIEC.write_text("# Sổ việc\n- " + "x" * 400 + "\n")
+n = team.viec_note()
+assert "1 dòng quá 300" in n and "ký tự, 1 dòng" in n and "Đã chốt" in n, n  # dấu phẩy trong câu giữ nguyên
+print("ok viec")
