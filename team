@@ -202,8 +202,6 @@ COMMANDS = [("status", "Đội agent đang làm gì"), ("log", "Tiến độ age
             ("reset", "Xóa trí nhớ: /reset [tên]"), ("web", "Mở giao diện quản lý"), ("tin", "Điểm tin ngay"),
             ("help", "Hướng dẫn")]
 KEYS = {"📊 Trạng thái": "status", "📜 Tiến độ": "log", "⏹ Dừng việc": "stop", "❓ Hướng dẫn": "help", "☀️ Điểm tin": "tin"}
-KEYBOARD = {"keyboard": [[{"text": "📊 Trạng thái"}, {"text": "📜 Tiến độ"}], [{"text": "⏹ Dừng việc"}, {"text": "❓ Hướng dẫn"}]],
-            "resize_keyboard": True, "is_persistent": True}
 HELP = ("<b>Cách dùng</b>\n"
         "• Nhắn bình thường để giao việc. Việc mới: trợ lý đề xuất phạm vi, mức chuyên sâu, ai làm; bạn bấm ✅ hoặc nhắn sửa.\n"
         "• Việc pháp lý, tiền bạc, hệ trọng: trợ lý hỏi có bật 🛡 chế độ nghiêm ngặt không (kỹ hơn nhiều, tốn nhiều thời gian và token).\n"
@@ -1420,7 +1418,7 @@ def command(cmd, arg):
         say(f"🖥 <b>Giao diện quản lý</b>: <a href=\"{esc(public_url(True))}\">mở</a> (link có sẵn đăng nhập, đừng chia sẻ)"
             + ("\n<i>Chỉ mở được trên chính máy chạy tool. Muốn mở từ máy khác: Thiết lập → WEB_HOST=0.0.0.0.</i>" if local else ""))
     else:
-        say(HELP, KEYBOARD)
+        say(HELP, {"remove_keyboard": True})
 
 
 def on_button(data, mid):
@@ -1799,6 +1797,13 @@ def serve():
                 a.pop("color", None)
     if not CHAT_ID or not ALLOWED:
         print("CHƯA CẤU HÌNH CHAT_ID / ALLOWED_USERS: nhắn thử cho bot, copy chat_id và user_id in ra vào .env rồi chạy lại.", flush=True)
+    if TOKEN and CHAT_ID and (STATE / "chat.jsonl").exists() and not (STATE / "kbd_off").exists():  # bản cũ gắn 4 phím dưới khung soạn tin: gỡ 1 lần (máy mới không có)
+        try:
+            tg("sendMessage", {"chat_id": CHAT_ID, "text": "Đã bỏ menu phím dưới khung soạn tin. Lệnh: bấm nút / cạnh khung soạn tin, hoặc nhắn trợ lý.",
+                               "reply_markup": {"remove_keyboard": True}})
+            (STATE / "kbd_off").touch()
+        except Exception as e:
+            print(f"gỡ menu phím lỗi: {e}", flush=True)
     try:
         tg("setMyCommands", {"commands": [{"command": c, "description": d} for c, d in COMMANDS]})
     except Exception as e:
