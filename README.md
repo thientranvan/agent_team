@@ -34,7 +34,7 @@ Codex dùng model khác thì sửa `CODEX_MODELS` trong `.env` và bảng model 
 ## Dùng
 - Nhắn việc bình thường. Việc mới: trợ lý đề xuất phạm vi, mức chuyên sâu, ai làm, model; bấm ✅ hoặc nhắn sửa.
 - Gửi kèm file, ảnh. Reply vào tin của agent để hỏi/sửa đúng việc đó.
-- Menu: 📊 Trạng thái (bấm tên agent: tiến độ, dừng, đổi model/mức suy nghĩ, xóa), 📜 Tiến độ, ⏹ Dừng việc. Lệnh: `/status`, `/log`, `/stop`, `/reset [tên]` (xóa trí nhớ phiên, sổ tay vẫn giữ), `/web`, `/tin`, `/help`.
+- Lệnh (nút / cạnh khung soạn tin; `/status` bấm tên agent: tiến độ, dừng, đổi model/mức suy nghĩ, xóa): `/status`, `/log`, `/stop`, `/reset [tên]` (xóa trí nhớ phiên, sổ tay vẫn giữ), `/web`, `/tin`, `/help`.
 - Trợ lý điều phối và soát, không tự làm: chỉ tự trả lời khi tra nhanh; việc cần tìm web, tải file, soạn/sửa file, ghi dữ liệu, nhắn ra ngoài thì giao agent đúng mảng. Lời giao là yêu cầu của bạn do trợ lý hiểu rồi viết lại cho rõ, không dán nguyên tin nhắn.
 - Việc quen (agent đã làm loại việc đó): lời giao ngắn như nói với đồng nghiệp, agent báo lại 2–5 dòng, trợ lý soát nhanh bằng cách tự lấy mẫu vài mục. Điều bạn dặn thêm cho các lần sau được ghi một lần vào sổ tay của nơi làm việc, không chép vào mọi lời giao.
 - Việc mới: trợ lý giao kèm tiêu chí xong (TC1, TC2...); agent ghi cách hiểu, giả định, nguồn, quyết định vào `agents/TÊN/NHATKY.md`, được dặn phản biện và hỏi lại khi lời giao có vấn đề, tự kiểm theo từng tiêu chí.
