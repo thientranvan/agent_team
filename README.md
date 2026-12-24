@@ -32,6 +32,8 @@ Bộ cài tạo biểu tượng **Agent Team** (macOS: Launchpad, Spotlight, Des
 Codex dùng model khác thì sửa `CODEX_MODELS` trong `.env` và bảng model trong `assistant/CLAUDE.md`.
 
 ## Dùng
+Hướng dẫn đầy đủ cho người dùng (bản chất hệ thống, chia mảng và tạo agent, làm được gì, soát chéo, trí nhớ, thư ký, mẹo): [HUONG-DAN.md](HUONG-DAN.md). Bot hiện bằng `/help`, mỗi mục một nút.
+
 - Nhắn việc bình thường. Việc mới: trợ lý đề xuất phạm vi, mức chuyên sâu, ai làm, model; bấm ✅ hoặc nhắn sửa.
 - Gửi kèm file, ảnh. Reply vào tin của agent để hỏi/sửa đúng việc đó.
 - Lệnh (nút / cạnh khung soạn tin; `/status` bấm tên agent: tiến độ, dừng, đổi model/mức suy nghĩ, xóa): `/status`, `/log`, `/stop`, `/reset [tên]` (xóa trí nhớ phiên, sổ tay vẫn giữ), `/web`, `/tin`, `/help`.

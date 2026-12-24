@@ -761,6 +761,15 @@ assert "<code>team send co-dien-tu x</code>" in h and "/agents/co-dien-tu/out" i
 team.load = real_load
 print("ok named")
 
+# /help: HUONG-DAN.md chia mục, mỗi mục vừa 1 tin Telegram, nút đủ mục
+n = team.ROOT.joinpath("HUONG-DAN.md").read_text(encoding="utf-8").count("\n## ")
+for i in range(n + 1):
+    h, rows = team.help_view(i)
+    btns = [b for r in rows for b in r]
+    assert len(h) < 3900 and h.strip() and len(btns) == n + (1 if i else 0), (i, len(h), len(btns))
+assert team.help_view("x")[0] == team.help_view(99)[0] == team.help_view(0)[0]
+print("ok help")
+
 # agent đang bận: trợ lý phải chọn --wait (việc mới, chờ soát đạt) / --add (bổ sung việc đang làm) / --restart (gấp, sai hướng)
 import json as _j
 team.HOLD = team.STATE / "hold"

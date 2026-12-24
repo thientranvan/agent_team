@@ -202,13 +202,13 @@ COMMANDS = [("status", "Đội agent đang làm gì"), ("log", "Tiến độ age
             ("reset", "Xóa trí nhớ: /reset [tên]"), ("web", "Mở giao diện quản lý"), ("tin", "Điểm tin ngay"),
             ("help", "Hướng dẫn")]
 KEYS = {"📊 Trạng thái": "status", "📜 Tiến độ": "log", "⏹ Dừng việc": "stop", "❓ Hướng dẫn": "help", "☀️ Điểm tin": "tin"}
-HELP = ("<b>Cách dùng</b>\n"
-        "• Nhắn bình thường để giao việc. Việc mới: trợ lý đề xuất phạm vi, mức chuyên sâu, ai làm; bạn bấm ✅ hoặc nhắn sửa.\n"
-        "• Việc pháp lý, tiền bạc, hệ trọng: trợ lý hỏi có bật 🛡 chế độ nghiêm ngặt không (kỹ hơn nhiều, tốn nhiều thời gian và token).\n"
-        "• Gửi được file, ảnh kèm lời nhắn.\n"
-        "• Reply vào tin của agent để hỏi/sửa đúng việc đó.\n"
-        "• 📊 Trạng thái → bấm tên agent để xem tiến độ, dừng, đổi model, mức suy nghĩ, xóa.\n"
-        "• Trợ lý tự điểm tin mỗi sáng, tổng kết mỗi tối, nhắc việc đúng hẹn. /tin: điểm tin ngay.")
+def help_view(i=0):
+    """HUONG-DAN.md: phần đầu là tổng quan, mỗi '## ' một mục; nút chuyển mục (sửa tin tại chỗ, Telegram lẫn web)."""
+    parts = (ROOT / "HUONG-DAN.md").read_text(encoding="utf-8").split("\n## ")
+    i = int(i) if str(i).isdigit() and int(i) < len(parts) else 0
+    kb = [btn(("› " if n == i else "") + p.split("\n", 1)[0], f"help:{n}") for n, p in enumerate(parts) if n]
+    rows = [kb[n:n + 2] for n in range(0, len(kb), 2)] + ([[btn("↩ Tổng quan", "help:0")]] if i else [])
+    return md(parts[i] if i == 0 else "## " + parts[i]), rows
 
 
 # ---------- hiển thị ----------
@@ -1418,7 +1418,7 @@ def command(cmd, arg):
         say(f"🖥 <b>Giao diện quản lý</b>: <a href=\"{esc(public_url(True))}\">mở</a> (link có sẵn đăng nhập, đừng chia sẻ)"
             + ("\n<i>Chỉ mở được trên chính máy chạy tool. Muốn mở từ máy khác: Thiết lập → WEB_HOST=0.0.0.0.</i>" if local else ""))
     else:
-        say(HELP, {"remove_keyboard": True})
+        say(*help_view())
 
 
 def on_button(data, mid):
@@ -1427,6 +1427,8 @@ def on_button(data, mid):
     name, _, val = rest.partition(":")
     if cmd == "st":
         say(*status_view(), edit=mid)
+    elif cmd == "help":
+        say(*help_view(name), edit=mid)
     elif cmd == "ag":
         say(*card(name), edit=mid)
     elif cmd == "log":
