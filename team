@@ -33,6 +33,7 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parent
 STATE, LOGS, AGENTS = ROOT / "state", ROOT / "logs", ROOT / "agents"
 QUEUE, REG, PLAN = STATE / "queue", STATE / "registry.json", STATE / "plan.json"
+HOLD = STATE / "hold"  # việc mới cho agent đang bận: chờ trợ lý soát đạt việc đang làm rồi mới giao
 KB, UPLOADS = ROOT / "kb", ROOT / "uploads"
 MAIN, SILENT = "main", "(im lặng)"
 
@@ -442,6 +443,22 @@ def busy(a):
 def queued(name):
     return sorted((QUEUE / name).glob("*.json"))
 
+def held(name):
+    try:
+        return json.loads((HOLD / f"{name}.json").read_text())
+    except (OSError, ValueError):
+        return []
+
+def hold_note(name):
+    """Nhắc trợ lý (kèm báo cáo của agent) việc đang chờ giao cho agent đó."""
+    items = held(name)
+    if not items:
+        return ""
+    lines = "\n".join(f"{i}. {clip(x['text'], 300)}" for i, x in enumerate(items, 1))
+    return (f"\n\n[VIỆC CHỜ GIAO CHO {name}: {len(items)} việc]\n{lines}\n"
+            f"Soát báo cáo trên trước. Đạt thì giao luôn trong lượt này: `team send {name} --go` (không hỏi người dùng). "
+            "Chưa đạt thì giao sửa trước, việc chờ giữ nguyên tới khi đạt.")
+
 
 def adir(name):
     return ROOT / "assistant" if name == MAIN else AGENTS / name
@@ -536,12 +553,49 @@ def spawn(name, cli, role, model=None, effort=None, icon=None):
     print(f"đã tạo {name}")
 
 
-def send(to, text, model=None, effort=None, new=False):
+def send(to, text, model=None, effort=None, new=False, mode=None):
+    """mode khi agent đang bận (trợ lý bắt buộc chọn): wait = việc mới, chờ soát đạt việc đang làm rồi mới giao;
+    add = bổ sung/điều chỉnh chính việc đang làm; restart = gấp hoặc sai hướng: dừng lượt đang chạy, giao lại ngay.
+    go = giao các việc đang chờ (sau khi soát đạt)."""
     if to == ME:
         sys.exit("không tự gửi cho chính mình")
     if HOPS + 1 > MAX_HOPS:
         sys.exit(f"chuỗi trao đổi đã quá {MAX_HOPS} lượt; dừng lại và báo người giao việc")
-    pinned = set(load().get(to, {}).get("pin", ()))
+    a = load().get(to)
+    if a is None:
+        sys.exit(f"không có agent {to}; xem `team list`")
+    if mode == "go":
+        items = held(to)
+        if not items:
+            sys.exit(f"{to} không có việc chờ giao")
+        (HOLD / f"{to}.json").unlink()
+        text = "\n\n".join(x["text"] for x in items) + (f"\n\n{text}" if text else "")
+        new = new or any(x.get("new") for x in items)
+        model = model or next((x["model"] for x in reversed(items) if x.get("model")), None)
+        effort = effort or next((x["effort"] for x in reversed(items) if x.get("effort")), None)
+    if not text:
+        sys.exit("thiếu nội dung")
+    was_busy = busy(a)
+    if was_busy and ME == MAIN and mode not in ("wait", "add", "restart", "go"):
+        mins = int((time.time() - a.get("since", time.time())) // 60)
+        sys.exit(f"CHƯA GỬI: {to} đang làm {mins} phút «{a.get('task', '')}». Chạy lại lệnh, thêm 1 trong 3:\n"
+                 f"  --wait: việc MỚI (kể cả bước tiếp theo, việc người dùng bảo làm sau): lưu chờ. {to} báo xong thì soát, phản biện, "
+                 f"cho sửa tới khi đạt rồi `team send {to} --go` giao ngay, không hỏi người dùng.\n"
+                 f"  --add: bổ sung, điều chỉnh CHÍNH việc đang làm (phần đã làm vẫn dùng được): agent nhận ngay khi xong lượt này.\n"
+                 f"  --restart: gấp (sửa tin sắp gửi, sắp ghi sai dữ liệu) hoặc đang làm sai hướng, sai phạm vi: dừng lượt đang chạy, "
+                 f"giao lại ngay (agent nhớ phần đã làm). Lời giao nói rõ phải đổi gì.")
+    if was_busy and new and mode in ("add", "restart"):
+        sys.exit("--new chỉ dùng cho việc mới: việc mới cho agent đang bận thì dùng --wait --new")
+    if mode == "wait" and was_busy:
+        HOLD.mkdir(parents=True, exist_ok=True)
+        (HOLD / f"{to}.json").write_text(json.dumps(held(to) + [{"text": text, "new": new, "model": model, "effort": effort,
+                                                               "t": time.time()}], ensure_ascii=False))
+        talk(ME, to, "wait", text)
+        if ME in (MAIN, "user"):
+            say(f"📨 {who(ME)} → {who(to)} · <i>⏳ chờ soát xong việc đang làm rồi giao</i>\n{quote(text)}")
+        print(f"đã lưu chờ giao cho {to} ({len(held(to))} việc). Khi {to} báo xong: soát đạt thì `team send {to} --go`")
+        return
+    pinned = set(a.get("pin", ()))
     kept = [k for k, v in (("model", model), ("effort", effort)) if v and k in pinned]
     if kept:  # người dùng đã chốt bằng tay: giữ lựa chọn của họ
         model, effort = (None if "model" in pinned else model), (None if "effort" in pinned else effort)
@@ -550,17 +604,26 @@ def send(to, text, model=None, effort=None, new=False):
     if new:
         with registry() as reg:
             reg[to]["fresh"] = True  # runner mở phiên mới ở lượt tới (không đè lên lượt đang chạy)
-    a = load()[to]
-    was_busy = busy(a)
+    a, stopped = load()[to], False
+    if mode == "restart" and busy(a):
+        pid, stopped = a.get("pid"), True
+        stop(to, keep_queue=True)
+        for _ in range(50):  # chờ lượt cũ thoát hẳn, kẻo 2 tiến trình cùng ghi một phiên
+            if not alive(pid):
+                break
+            time.sleep(0.1)
+    was_busy = busy(load()[to])
     enqueue(to, text, ME, "task", HOPS + 1)
-    wait = " · <i>đang bận, xếp hàng</i>" if was_busy else ""
+    wait = (" · <i>⏹ đã dừng việc đang làm, giao lại ngay</i>" if stopped else
+            " · <i>bổ sung cho việc đang làm</i>" if was_busy and mode == "add" else
+            " · <i>đang bận, xếp hàng</i>" if was_busy else "")
     if ME in (MAIN, "user"):  # agent nhắn nhau không hiện cho người dùng: một đầu mối là trợ lý, xem ở mục Trao đổi
         say(f"📨 {who(ME)} → {who(to)}  <i>{esc(setting(a))}</i>{wait}\n{quote(text)}")
     print(f"đã gửi {to} ({setting(a)})" + (" (đang bận, đã xếp hàng)" if was_busy else "") + "; trả lời sẽ đến ở lượt sau"
           + (f". Bỏ qua --{'/--'.join(kept)}: người dùng đã chốt 📌; cần đổi thì hỏi người dùng trước, họ đồng ý mới team set" if kept else ""))
 
 
-def stop(name, remove=False):
+def stop(name, remove=False, keep_queue=False):
     with registry() as reg:
         a = reg.get(name)
         if a is None:
@@ -572,8 +635,10 @@ def stop(name, remove=False):
             del reg[name]
         else:
             a.update(status="idle", pid=None, task="")
-        for f in queued(name):
+        for f in [] if keep_queue else queued(name):
             f.unlink()
+        if remove:
+            (HOLD / f"{name}.json").unlink(missing_ok=True)
     if running:
         try:
             os.killpg(pid, signal.SIGTERM)  # runner tự dừng CLI con
@@ -921,7 +986,8 @@ def status_view():
     lines, names = ["<b>👥 Đội agent</b>"], []
     for n, a in reg.items():
         q = len(queued(n))
-        extra = (f" · {q} tin chờ" if q else "") + (f" · đã dùng {ktok(a['tok'])} token" if a.get("tok") else "")
+        h = len(held(n))
+        extra = (f" · {q} tin chờ" if q else "") + (f" · ⏳ {h} việc chờ soát xong mới giao" if h else "") + (f" · đã dùng {ktok(a['tok'])} token" if a.get("tok") else "")
         if busy(a):
             mins = int((time.time() - a.get("since", time.time())) // 60)
             lines.append(f"\n{who(n, a)}  <i>{esc(setting(a))}</i>\n      ⏳ đang làm {mins} phút: {esc(a.get('task', ''))}{extra}")
@@ -1260,7 +1326,7 @@ def route(name, owners, result, status, hops, secs, acc=None):
             continue
         if hops + 1 > MAX_HOPS:
             sysmsg(f"dừng chuỗi {name} → {label(o)}: quá {MAX_HOPS} lượt trao đổi")
-        elif not enqueue(o, note + result + seen, name, "report", hops + 1):
+        elif not enqueue(o, note + result + seen + (hold_note(name) if o == MAIN else ""), name, "report", hops + 1):
             sysmsg(f"{o} không còn, kết quả của {name} không gửi được")
 
 
@@ -2651,8 +2717,13 @@ def main():
     opts(s, need_icon=True)
     s = sub.add_parser("send")
     s.add_argument("name")
-    s.add_argument("msg")
+    s.add_argument("msg", nargs="?", default="")
     s.add_argument("--new", action="store_true", help="việc mới: mở phiên mới (đỡ tốn token)")
+    g = s.add_mutually_exclusive_group()  # agent đang bận: trợ lý phải chọn
+    g.add_argument("--wait", dest="mode", action="store_const", const="wait", help="việc mới: chờ soát đạt việc đang làm rồi mới giao")
+    g.add_argument("--add", dest="mode", action="store_const", const="add", help="bổ sung/điều chỉnh chính việc đang làm")
+    g.add_argument("--restart", dest="mode", action="store_const", const="restart", help="gấp/sai hướng: dừng việc đang làm, giao lại ngay")
+    g.add_argument("--go", dest="mode", action="store_const", const="go", help="giao các việc đang chờ (đã soát đạt)")
     opts(s, icon=False)
     s = sub.add_parser("set")
     s.add_argument("name")
@@ -2702,7 +2773,7 @@ def main():
         if a.title:
             set_agent(a.name, title=a.title)
     elif a.cmd == "send":
-        send(a.name, a.msg, a.model, a.effort, a.new)
+        send(a.name, a.msg, a.model, a.effort, a.new, a.mode)
     elif a.cmd == "set":
         ok = set_agent(a.name, a.model, a.effort, a.icon, a.title, False if a.auto else True if a.model or a.effort else None)
         print(f"{a.name}: {avatar(a.name)} {setting(load()[a.name])}" if ok else f"không có agent {a.name}")

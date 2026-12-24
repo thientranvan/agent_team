@@ -760,3 +760,43 @@ assert h.startswith("Lát nữa ⚙️ <b>CTĐT ngành</b> sẽ") and "(🤖 <b>
 assert "<code>team send co-dien-tu x</code>" in h and "/agents/co-dien-tu/out" in h and "main.py" in h and "nhóm zalo" in h, h
 team.load = real_load
 print("ok named")
+
+# agent đang bận: trợ lý phải chọn --wait (việc mới, chờ soát đạt) / --add (bổ sung việc đang làm) / --restart (gấp, sai hướng)
+import json as _j
+team.HOLD = team.STATE / "hold"
+REGB = {"main": {"cli": "claude", "role": "trợ lý", "status": "busy", "pid": os.getpid()},
+        "soan-de": {"cli": "claude", "role": "soạn đề", "status": "busy", "pid": os.getpid(), "since": 0, "task": "khối 6"}}
+real = team.load, team.enqueue, team.say, team.set_agent, team.stop, team.ME, team.talk
+got, shown, stops = [], [], []
+team.load, team.ME = (lambda: REGB), "main"
+team.enqueue = lambda to, text, frm, kind, hops, start=True: got.append((to, text)) or True
+team.say, team.set_agent, team.talk = (lambda t, *a, **k: shown.append(t)), (lambda *a, **k: True), (lambda *a: None)
+def stop_(name, remove=False, keep_queue=False):
+    stops.append((name, keep_queue)); REGB[name]["status"] = "idle"
+team.stop = stop_
+try:
+    team.send("soan-de", "làm khối 7"); assert False, "bận mà không chọn cách thì không gửi"
+except SystemExit as e:
+    assert "--wait" in str(e) and "--add" in str(e) and "--restart" in str(e) and "khối 6" in str(e), e
+assert got == []
+team.send("soan-de", "làm khối 7", mode="wait"); team.send("soan-de", "làm khối 8", mode="wait")
+assert got == [] and [x["text"] for x in team.held("soan-de")] == ["làm khối 7", "làm khối 8"] and "chờ soát xong" in shown[-1]
+n = team.hold_note("soan-de")
+assert "[VIỆC CHỜ GIAO CHO soan-de: 2 việc]" in n and "team send soan-de --go" in n and "không hỏi người dùng" in n, n
+team.send("soan-de", "thêm: dùng sách KNTT", mode="add")
+assert got[-1] == ("soan-de", "thêm: dùng sách KNTT") and "bổ sung cho việc đang làm" in shown[-1]
+try:
+    team.send("soan-de", "x", new=True, mode="add"); assert False
+except SystemExit:
+    pass
+team.send("soan-de", "sửa tin sắp gửi: bỏ câu cuối", mode="restart")
+assert stops == [("soan-de", True)] and got[-1][1] == "sửa tin sắp gửi: bỏ câu cuối" and "đã dừng việc đang làm" in shown[-1]
+team.send("soan-de", "", mode="go")  # soát đạt: giao luôn các việc chờ, một lần
+assert got[-1] == ("soan-de", "làm khối 7\n\nlàm khối 8") and team.held("soan-de") == [] and team.hold_note("soan-de") == ""
+team.send("soan-de", "việc mới khi đã rảnh", mode="wait")  # rảnh rồi thì --wait giao luôn
+assert got[-1][1] == "việc mới khi đã rảnh"
+team.ME = "user"; REGB["soan-de"]["status"] = "busy"
+team.send("soan-de", "người dùng giao thẳng trên web")  # người dùng, agent khác: vẫn xếp hàng như cũ
+assert got[-1][1] == "người dùng giao thẳng trên web"
+team.load, team.enqueue, team.say, team.set_agent, team.stop, team.ME, team.talk = real
+print("ok busy")

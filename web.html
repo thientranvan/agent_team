@@ -1067,7 +1067,7 @@ function buildAgentPanel() {
   };
   renderRoom(); loadAgentDetail();
 }
-const TALK_KIND = {task: "giao việc", report: "báo cáo", note: "ghi chú", reply: "trả lời", pulse: "nhịp định kỳ", watch: "theo dõi", tmux: "tmux"};
+const TALK_KIND = {task: "giao việc", report: "báo cáo", note: "ghi chú", reply: "trả lời", pulse: "nhịp định kỳ", watch: "theo dõi", tmux: "tmux", wait: "chờ giao (soát xong việc đang làm)"};
 async function loadAgentDetail() {
   if (!selected || !$("#ag-progress")) return;
   let d; try { d = await api("api/agent?name=" + encodeURIComponent(selected)); } catch (e) { return; }

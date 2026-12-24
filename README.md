@@ -48,6 +48,9 @@ Codex dùng model khác thì sửa `CODEX_MODELS` trong `.env` và bảng model 
 - Chốt chặn: CLI im lặng quá `IDLE_TIMEOUT` (mặc định 15 phút) thì coi là treo và dừng lượt; `TASK_TIMEOUT` là mốc tối đa cho một lượt. Bị dừng vẫn giữ trí nhớ phiên, trợ lý được báo lý do để cho làm tiếp.
 - Tiết kiệm token: agent claude chạy với bộ đệm 1 giờ (`CLAUDE_CODE_PROMPT_CACHE_TTL=1h`, đặt khác trong `.env` thì theo `.env`), lượt cách nhau 5–60 phút không phải nạp lại cả phiên. Bộ nhớ phiên của agent claude vượt `COMPACT_AT` (mặc định 100 nghìn token) thì tự nén sau lượt, vẫn giữ mạch việc; mỗi lần chờ việc bên ngoài (`team waitfor`, `team tmux --wait`) tối đa 4 phút để không phải nạp lại bộ nhớ phiên.
 
+### Giao việc cho agent đang bận
+Trợ lý phải chọn: việc mới thì `--wait` (giữ lại, agent báo xong thì trợ lý soát, đạt mới giao bằng `team send TÊN --go`, không hỏi lại người dùng); bổ sung cho chính việc đang làm thì `--add`; gấp hoặc agent đang làm sai hướng thì `--restart` (dừng lượt đang chạy, giao lại ngay, agent nhớ phần đã làm). Người dùng giao thẳng trên web, agent hỏi nhau: vẫn xếp hàng như cũ.
+
 ## Giao diện web
 Mở `http://127.0.0.1:8765` trên máy chạy tool, hoặc nhắn `/web` cho bot để nhận link có sẵn đăng nhập. Mật khẩu: `WEB_PASSWORD` trong `.env`, bỏ trống thì tự sinh ở `state/web_password`.
 - Đội agent: trạng thái từng agent, đổi model / mức suy nghĩ / tên / icon, giao việc trực tiếp, tiến độ, file sản phẩm, sổ tay, dừng, xóa trí nhớ, xóa agent, tạo agent mới.
