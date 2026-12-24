@@ -751,3 +751,12 @@ team.zst(state="qr")
 assert team.api_zalo({})["state"] == "off", "tiến trình quét mã không còn thì không hiện mã cũ"
 team.to_main, team.say, team.chatlog, team.zalo_api, team.on_button, team.ME, team.ZALO_AGENT = real
 print("ok zalo")
+
+# tin trong chat gọi agent bằng icon + tên hiển thị, không bằng tên nội bộ; lệnh, đường dẫn giữ nguyên
+real_load = team.load
+team.load = lambda: {"main": {}, "co-dien-tu": {"icon": "⚙️", "title": "CTĐT ngành"}, "zalo": {"icon": "💬", "title": "Zalo"}}
+h = team.md("Lát nữa co-dien-tu sẽ nhờ gửi file (main giao). Chạy `team send co-dien-tu x`, file /agents/co-dien-tu/out/a.pdf, main.py, nhóm zalo.")
+assert h.startswith("Lát nữa ⚙️ <b>CTĐT ngành</b> sẽ") and "(🤖 <b>Trợ lý</b> giao)" in h, h
+assert "<code>team send co-dien-tu x</code>" in h and "/agents/co-dien-tu/out" in h and "main.py" in h and "nhóm zalo" in h, h
+team.load = real_load
+print("ok named")
