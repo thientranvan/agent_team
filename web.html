@@ -915,7 +915,7 @@ function closeViec() { $$("#tab-viec li.open").forEach(x => { x.classList.remove
 async function viecDo(li, k) {
   const r = viecRows[li.dataset.i], box = li.querySelector(".vact");
   if (k === "ask" && !box.querySelector("textarea")) {
-    box.insertAdjacentHTML("beforeend", `<textarea placeholder="Nhắn trợ lý về việc này (Ctrl+Enter để gửi)…"></textarea><div class="btns"><button class="btn primary sm" data-k="send">Gửi trợ lý</button></div>`);
+    box.insertAdjacentHTML("beforeend", `<textarea placeholder="Nhắn trợ lý về việc này… (Enter gửi, Shift+Enter xuống dòng)"></textarea><div class="btns"><button class="btn primary sm" data-k="send">Gửi trợ lý</button></div>`);
     return box.querySelector("textarea").focus();
   }
   const text = box.querySelector("textarea")?.value.trim() || "";
@@ -934,11 +934,12 @@ $("#tab-viec").addEventListener("click", e => {
   li.classList.add("open");
   li.insertAdjacentHTML("beforeend", `<div class="vact"><div class="btns">${acts.map(([k, t]) => `<button class="btn sm${k === "cancel" ? " danger" : ""}" data-k="${k}">${t}</button>`).join("")}</div></div>`);
 });
+const isSend = e => e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && !e.repeat;  // Enter gửi, Shift+Enter xuống dòng, bỏ qua lúc đang gõ dấu (IME)
 $("#tab-viec").addEventListener("keydown", e => {
   const li = e.target.closest("li[data-i]"); if (!li) return;
   if (e.key === "Escape") { closeViec(); li.focus(); }
   else if (e.target === li && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); li.click(); }
-  else if (e.target.tagName === "TEXTAREA" && e.key === "Enter" && (e.ctrlKey || e.metaKey)) viecDo(li, "send");
+  else if (e.target.tagName === "TEXTAREA" && isSend(e)) { e.preventDefault(); if (!$("[data-k=send]", li)?.disabled) viecDo(li, "send"); }
 });
 let zaloTimer;
 async function loadZalo() {
@@ -1029,7 +1030,7 @@ function buildAgentPanel() {
       <p class="hint">Áp dụng từ lượt sau. Trợ lý có thể đổi lại khi giao việc mới.</p>
     </section>
     ${isMain ? "" : `<section class="card"><h4>Giao việc trực tiếp</h4>
-      <textarea id="ag-task" rows="3" placeholder="Nội dung việc… kết quả sẽ hiện ở khung trò chuyện"></textarea>
+      <textarea id="ag-task" rows="3" placeholder="Nội dung việc… (Enter gửi, Shift+Enter xuống dòng) kết quả hiện ở khung trò chuyện"></textarea>
       <div class="row2" style="margin-top:8px"><label class="check"><input type="checkbox" id="ag-new"> Việc mới (mở phiên mới)</label><button class="btn primary sm" id="ag-send">Giao việc</button></div>
     </section>`}
     <section class="card danger"><h4>Thao tác</h4><div class="btns">
@@ -1051,10 +1052,13 @@ function buildAgentPanel() {
   });
   if (!isMain) {
     $("#ag-save").onclick = () => act("api/agent/set", {name: n, icon: $("#ag-icon").value.trim(), title: $("#ag-title").value.trim()}, "Đã lưu");
-    $("#ag-send").onclick = async () => {
+    $("#ag-send").onclick = async e => {
       const text = $("#ag-task").value.trim(); if (!text) return toast("Nhập nội dung việc", true);
+      e.target.disabled = true;  // Enter bấm liên tục không giao trùng
       if (await act("api/agent/task", {name: n, text, new: $("#ag-new").checked}, "Đã giao việc")) { $("#ag-task").value = ""; }
+      e.target.disabled = false;
     };
+    $("#ag-task").onkeydown = e => { if (isSend(e)) { e.preventDefault(); $("#ag-send").click(); } };
     $("#ag-del").onclick = async () => {
       if (await confirmBox(`Xóa hẳn agent ${a.label}?`, "Trí nhớ của agent sẽ mất. File trong thư mục out/ vẫn giữ.", "Xóa agent", true)) {
         if (await act("api/agent/delete", {name: n})) closeDrawer();
@@ -1198,9 +1202,7 @@ $("#composer").onsubmit = async e => {
   input.value = ""; autosize();
   if (!await sendText(text)) { input.value = text; autosize(); }
 };
-input.addEventListener("keydown", e => {
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); $("#composer").requestSubmit(); }
-});
+input.addEventListener("keydown", e => { if (isSend(e)) { e.preventDefault(); $("#composer").requestSubmit(); } });
 input.addEventListener("input", autosize);
 $("#file").onchange = () => { const f = $("#file").files[0]; if (f) upload(f); $("#file").value = ""; };
 const chat = $("#chat");
