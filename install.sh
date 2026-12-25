@@ -24,7 +24,8 @@ while :; do
   disp=$([ -n "$pid" ] && ss -xlpn | grep "pid=$pid," | grep -o 'X11-unix/X[0-9]*' | head -1 | sed 's#X11-unix/X#:#')
   if [ -z "$disp" ]; then sleep 3; continue; fi
   auth=$(tr '\0' '\n' < /proc/$pid/cmdline | sed -n '/^-auth$/{n;p;q;}')
-  x11vnc -display "$disp" -auth "${auth:-guess}" -localhost -rfbport 5900 -shared -forever -nopw -noxdamage -repeat -quiet &
+  u=$(ps -o uid= -p "$pid" | tr -d " ")  # chạy bằng user của Xorg (tvt, gdm): root thì Xorg không chia bộ nhớ hình (MIT-SHM BadAccess)
+  env HOME=/tmp setpriv --reuid="$u" --regid="$(id -g "$u")" --init-groups x11vnc -display "$disp" -auth "${auth:-guess}" -localhost -rfbport 5900 -shared -forever -nopw -noxdamage -repeat -quiet &
   x=$!
   while kill -0 $x 2>/dev/null && kill -0 $pid 2>/dev/null && [ "$(cat /sys/class/tty/tty0/active)" = "$vt" ]; do sleep 2; done
   kill $x 2>/dev/null; wait $x 2>/dev/null
@@ -46,7 +47,8 @@ RestartSec=3
 WantedBy=graphical.target
 DESK
   sudo systemctl daemon-reload
-  sudo systemctl enable --now agent-team-desk
+  sudo systemctl enable agent-team-desk
+  sudo systemctl restart agent-team-desk  # cài lại thì chạy bản script mới
   echo "Xong: trang quản trị → 🖥 Màn hình. Gỡ: sudo systemctl disable --now agent-team-desk"
   exit 0
 fi
