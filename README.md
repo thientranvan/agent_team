@@ -60,6 +60,7 @@ Mở `http://127.0.0.1:8765` trên máy chạy tool, hoặc nhắn `/web` cho bo
 - Trò chuyện: giống hệt chat Telegram và đồng bộ hai chiều (tin nhắn, nút bấm, file; kéo thả file để gửi). File agent gửi từ ngoài thư mục tool (Drive, Desktop...) được chép một bản vào `uploads/sent/` để xem trên web, giữ 30 ngày.
 - Khung dưới phòng điều hành: sổ việc của trợ lý.
 - Nút trên cùng (mở popup toàn màn hình): ◎ Hệ thống (phiên bản, kết nối Telegram, Zalo, mức dùng token và chi phí, kế hoạch chờ xác nhận, kiểm tra cập nhật, khởi động lại, dừng mọi việc), ≡ Nhật ký (gateway và từng agent), ⚙ Thiết lập (sửa `.env` ngay trên web), ⏻ Thoát (tắt hẳn hệ thống).
+- 🖥 Màn hình (mở tab mới): điều khiển máy chạy hệ thống ngay trên trình duyệt, cả màn hình đăng nhập (máy khởi động lại chưa ai đăng nhập vẫn vào gõ mật khẩu được, keyring mở, Drive tự gắn lại), để đăng nhập tài khoản, bấm hộp thoại, lấy file. Bật một lần: `./install.sh --desk`. Linux: cài x11vnc và service `agent-team-desk` (chạy root để thấy cả màn hình đăng nhập, chỉ nghe 127.0.0.1:5900, tự bắt màn hình mới khi đăng nhập/đăng xuất; chỉ phiên Xorg). macOS: bật Chia sẻ màn hình, trên web nhập tài khoản máy (chưa thử). Điện thoại: chạm là bấm chuột, ⌨ hiện bàn phím, 📋 dán chữ có dấu vào máy. Ai có mật khẩu web là điều khiển được máy: đặt mật khẩu mạnh. Trình xem là noVNC (`desk.html`, cài theo `package-lock.json` lần đầu mở).
 
 Mặc định chỉ mở được trên chính máy đó. Muốn mở từ điện thoại/máy khác cùng mạng: đặt `WEB_HOST=0.0.0.0`. Web chạy HTTP thường, mật khẩu đi không mã hóa, nên chỉ làm vậy trong mạng tin cậy.
 
@@ -69,6 +70,7 @@ Trong Thiết lập → Giao diện web điền `WEB_USER` (tên đăng nhập, 
 - Server không giữ mật khẩu: mật khẩu do chính máy kiểm. Sai 20 lần trong 15 phút thì IP đó bị khóa 15 phút.
 - Nhắn `/web` cho bot: link qua cổng, có sẵn đăng nhập.
 - Mã đăng ký chỉ dùng cho máy của bạn hoặc người bạn tin: mọi hệ thống chung một tên miền, nên trang của một hệ thống mở trong trình duyệt đang đăng nhập hệ thống khác có thể gọi lệnh sang hệ thống đó. Cổng không cho đăng ký đè tên đã có của máy khác.
+- 🖥 Màn hình qua cổng cần WebSocket: nginx có `location ~ ^/[a-z0-9-]+/api/desk$` (`proxy_http_version 1.1`, `Upgrade`, `Connection "upgrade"`, `X-Real-IP`, timeout 1 ngày), `portal.py` nối thẳng hai chiều khi có `Upgrade: websocket`.
 - Chủ cổng xem/xóa tên: `sudo -u agentweb python3 /var/www/agents/portal.py list|remove TÊN` (trên server). Đổi `WEB_USER` thì máy tự tạo khóa mới và đăng ký tên mới; tên cũ xóa bằng lệnh trên.
 
 ## Zalo (tùy chọn)

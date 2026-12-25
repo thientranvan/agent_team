@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#05070d">
+<title>Màn hình · Agent Team</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#05070d;--fg:#e6edf7;--muted:#8a96ad;--line:rgba(120,160,255,.18);--acc:#3ee8ff;--bad:#ff6b81}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;overflow:hidden}
+header{height:44px;display:flex;align-items:center;gap:6px;padding:0 8px;border-bottom:1px solid var(--line);overflow-x:auto;white-space:nowrap}
+header a,button{font:inherit;color:inherit;background:rgba(14,21,40,.8);border:1px solid var(--line);border-radius:9px;padding:6px 10px;cursor:pointer;text-decoration:none;flex:none}
+button:hover,header a:hover{border-color:rgba(62,232,255,.5)} button.on{border-color:var(--acc);color:var(--acc)}
+button:focus-visible,header a:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+#st{flex:1;min-width:120px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;padding:0 4px} #st.bad{color:var(--bad)}
+#screen{position:absolute;inset:44px 0 0 0}
+dialog{background:#0e1528;color:var(--fg);border:1px solid var(--line);border-radius:14px;width:min(420px,calc(100% - 32px));padding:16px}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+dialog form{display:flex;flex-direction:column;gap:10px;margin:0}
+dialog input,dialog textarea{font:inherit;color:inherit;background:rgba(8,12,24,.8);border:1px solid var(--line);border-radius:9px;padding:9px 11px;width:100%}
+dialog textarea{min-height:110px;resize:vertical}
+dialog .row{display:flex;gap:8px;justify-content:flex-end}
+.hint{color:var(--muted);font-size:13px;margin:0}
+#kbd{position:fixed;left:-9999px;top:0;opacity:0;width:1px;height:1px}
+@media (max-width:600px){header .lbl{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <a href="./" title="Về trang quản trị">← <span class="lbl">Quản trị</span></a>
+  <span id="st" role="status">Đang kết nối…</span>
+  <button id="b-kbd" title="Hiện bàn phím (điện thoại)">⌨<span class="lbl"> Bàn phím</span></button>
+  <button id="b-paste" title="Gửi chữ vào bộ nhớ tạm của máy, hoặc lấy chữ máy vừa sao chép">📋<span class="lbl"> Dán chữ</span></button>
+  <button id="b-cad" title="Gửi Ctrl+Alt+Del">Ctrl+Alt+Del</button>
+  <button id="b-view" title="Chỉ xem, không điều khiển">👁<span class="lbl"> Chỉ xem</span></button>
+  <button id="b-fit" class="on" title="Thu vừa khung / xem 1:1 (kéo để di chuyển)">🔍<span class="lbl"> Vừa khung</span></button>
+  <button id="b-full" title="Toàn màn hình">⛶</button>
+</header>
+<div id="screen"></div>
+<input id="kbd" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Bàn phím gửi vào máy">
+
+<dialog id="d-paste"><form method="dialog">
+  <p class="hint">Chữ ở đây được chép vào bộ nhớ tạm của máy: bấm vào chỗ cần dán trên máy rồi nhấn Ctrl+V. Máy sao chép gì thì chữ đó cũng hiện ở đây.</p>
+  <textarea id="clip" aria-label="Bộ nhớ tạm"></textarea>
+  <div class="row"><button value="close">Đóng</button><button value="send" id="b-send">Gửi vào máy</button></div>
+</form></dialog>
+
+<dialog id="d-cred"><form method="dialog" id="f-cred">
+  <p class="hint">Máy hỏi tài khoản để chia sẻ màn hình (macOS: tài khoản đăng nhập máy).</p>
+  <input id="c-user" placeholder="Tên tài khoản" autocomplete="username" autocapitalize="none">
+  <input id="c-pass" placeholder="Mật khẩu" type="password" autocomplete="current-password">
+  <div class="row"><button value="cancel">Hủy</button><button value="ok">Kết nối</button></div>
+</form></dialog>
+
+<script type="module">
+import RFB from "./novnc/core/rfb.js";
+import keysyms from "./novnc/core/input/keysymdef.js";
+
+const $ = id => document.getElementById(id), st = $("st");
+let rfb, ok = false, timer;
+const say = (t, bad) => { st.textContent = t; st.classList.toggle("bad", !!bad); };
+
+function connect() {
+  clearTimeout(timer);
+  const url = new URL("api/desk", location.href);
+  url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  rfb = new RFB($("screen"), url.href);
+  rfb.scaleViewport = $("b-fit").classList.contains("on");
+  rfb.clipViewport = rfb.dragViewport = !rfb.scaleViewport;
+  rfb.viewOnly = $("b-view").classList.contains("on");
+  rfb.addEventListener("connect", () => { ok = true; say("Đã kết nối" + (rfb.viewOnly ? " · chỉ xem" : "")); rfb.focus(); });
+  rfb.addEventListener("desktopname", e => document.title = (e.detail.name || "Màn hình") + " · Agent Team");
+  rfb.addEventListener("clipboard", e => { $("clip").value = e.detail.text; });
+  rfb.addEventListener("securityfailure", e => say("Máy từ chối: " + (e.detail.reason || "sai tài khoản"), true));
+  rfb.addEventListener("credentialsrequired", e => {
+    $("c-user").hidden = !e.detail.types.includes("username");
+    $("d-cred").showModal();
+  });
+  rfb.addEventListener("disconnect", async () => {
+    // màn hình đăng nhập → phiên làm việc, máy khởi động lại...: tự nối lại
+    let why = ok ? "Mất kết nối" : "Chưa kết nối được";
+    try {
+      const r = await fetch("api/desk", {cache: "no-store"});
+      if (r.status === 401) return say("Phiên đăng nhập web đã hết: mở lại trang quản trị để đăng nhập", true);
+      if (r.ok && !(await r.json()).on) why = "Máy chưa bật màn hình từ xa (Linux: chạy ./install.sh --desk trên máy)";
+    } catch (_) { why = "Không tới được máy (mất mạng hoặc máy tắt)"; }
+    ok = false;
+    say(why + " · thử lại sau 3 giây…", true);
+    timer = setTimeout(connect, 3000);
+  });
+}
+
+$("d-cred").addEventListener("close", () => {
+  if ($("d-cred").returnValue !== "ok") return rfb.disconnect();
+  rfb.sendCredentials({username: $("c-user").value, password: $("c-pass").value});
+  $("c-pass").value = "";
+});
+$("b-paste").onclick = () => $("d-paste").showModal();
+$("d-paste").addEventListener("close", () => {
+  if ($("d-paste").returnValue === "send" && ok) { rfb.clipboardPasteFrom($("clip").value); say("Đã chép vào máy: bấm Ctrl+V ở chỗ cần dán"); }
+  rfb.focus();
+});
+$("b-cad").onclick = () => ok && rfb.sendCtrlAltDel();
+$("b-view").onclick = e => { const on = e.currentTarget.classList.toggle("on"); rfb.viewOnly = on; say(ok ? "Đã kết nối" + (on ? " · chỉ xem" : "") : st.textContent); };
+$("b-fit").onclick = e => { const on = e.currentTarget.classList.toggle("on"); rfb.scaleViewport = on; rfb.clipViewport = rfb.dragViewport = !on; };
+$("b-full").onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+
+// Điện thoại: bàn phím ảo gõ vào ô ẩn, chuyển từng phím sang máy
+const kbd = $("kbd");
+const SPECIAL = {Backspace: 0xff08, Enter: 0xff0d, Tab: 0xff09, Escape: 0xff1b, Delete: 0xffff,
+                 ArrowLeft: 0xff51, ArrowUp: 0xff52, ArrowRight: 0xff53, ArrowDown: 0xff54};
+$("b-kbd").onclick = () => kbd.focus();
+kbd.addEventListener("keydown", e => { const k = SPECIAL[e.key]; if (k && ok) { e.preventDefault(); rfb.sendKey(k); } });
+kbd.addEventListener("input", () => {
+  // ponytail: chữ có dấu gửi dạng keysym Unicode; máy không có phím đó thì có thể không ra chữ, khi đó dùng 📋 Dán chữ
+  if (ok) for (const ch of kbd.value) rfb.sendKey(ch === "\n" ? 0xff0d : keysyms.lookup(ch.codePointAt(0)));
+  kbd.value = "";
+});
+
+connect();
+</script>
+</body>
+</html>

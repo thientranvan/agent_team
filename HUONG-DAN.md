@@ -91,7 +91,8 @@ Trợ lý chịu trách nhiệm cuối: **không tin lời báo cáo**, tự ki�
 
 ## 📱 Kênh, giao diện, lệnh
 - **Telegram:** nhắn bot như chat thường; bấm nút / cạnh khung soạn tin để chọn lệnh.
-- **Web** (/web để nhận link có sẵn đăng nhập): trò chuyện đồng bộ hai chiều với Telegram; phòng điều hành thấy agent nào đang làm; bấm vào agent: tiến độ, sổ tay, nhật ký, sản phẩm, trao đổi, đổi model, giao việc trực tiếp. Nút trên cùng: ◎ Hệ thống (kết nối, token, chi phí, cập nhật), ≡ Nhật ký, ⚙ Thiết lập. Mở được từ xa qua Internet khi cấu hình cổng.
+- **Web** (/web để nhận link có sẵn đăng nhập): trò chuyện đồng bộ hai chiều với Telegram; phòng điều hành thấy agent nào đang làm; bấm vào agent: tiến độ, sổ tay, nhật ký, sản phẩm, trao đổi, đổi model, giao việc trực tiếp. Nút trên cùng: 🖥 Màn hình, ◎ Hệ thống (kết nối, token, chi phí, cập nhật), ≡ Nhật ký, ⚙ Thiết lập. Mở được từ xa qua Internet khi cấu hình cổng.
+- **🖥 Màn hình:** điều khiển máy ngay trên trình duyệt (cả điện thoại), kể cả màn hình đăng nhập sau khi máy khởi động lại: đăng nhập Drive, bấm hộp thoại, lấy file. Bật một lần: `./install.sh --desk` trên máy. Ai có mật khẩu web là điều khiển được máy: đặt mật khẩu mạnh.
 - **Zalo** (tùy chọn): web → ◎ Hệ thống → Zalo → quét QR. Nhắn mã ghép 6 số để ra lệnh qua Zalo như Telegram; agent đọc, gửi tin Zalo. Thư viện không chính thức: Zalo có thể khóa tài khoản dùng công cụ tự động.
 - **Lệnh:**
   - /status: đội agent; bấm tên để xem tiến độ, dừng, đổi model, mức suy nghĩ, xóa

@@ -26,7 +26,7 @@ import argparse, base64, collections, fcntl, hashlib, hmac, html, io, itertools,
 import socket, subprocess, sys, tarfile, tempfile, threading, time, uuid, webbrowser
 from datetime import datetime, timedelta
 import urllib.error, urllib.parse, urllib.request
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
 
@@ -78,6 +78,8 @@ LOG_MAX = 10 * 2**20
 CHATLOG, CHAT_MAX = STATE / "chat.jsonl", 5 * 2**20  # toàn bộ cuộc chat, giao diện web đọc để hiện giống hệt Telegram
 TALK = STATE / "talk.jsonl"  # mọi tin giữa người dùng, agent, phiên tmux: panel agent hiện nó nghe gì, nói gì
 ZALO = STATE / "zalo"  # cầu nối Zalo (zalo.mjs): phiên đăng nhập, trạng thái, mọi tin nhận được
+DESK_PORT = int(E("DESK_PORT", "") or 5900)  # 🖥 Màn hình: VNC trên máy này (x11vnc của ./install.sh --desk; macOS: Chia sẻ màn hình)
+NOVNC = ROOT / "node_modules" / "@novnc" / "novnc"  # trình xem VNC chạy trong trình duyệt (desk.html)
 ZALO_AGENT = E("ZALO_AGENT", "").strip()  # trống = mọi agent đọc/gửi Zalo; có tên = chỉ agent đó (trợ lý vẫn đọc được)
 ZALO_HOW = """
 ## Zalo của người dùng
@@ -773,17 +775,24 @@ def zalo_in(e):
     kind = " (tin nhắn thoại)" if "voice" in (e.get("type") or "") else ""
     to_main(replied(e.get("quote")) + text + (f"\n(Người dùng gửi file{kind}: {path})" if path else ""))
 
-def zalo_deps():
-    """Lần đầu dùng Zalo: cài zca-js đúng phiên bản khóa trong package-lock.json (không chạy script cài đặt của gói)."""
-    if (ROOT / "node_modules" / "zca-js").exists():
-        return
+def npm_ci(why):
+    """Cài thư viện JS đúng phiên bản khóa trong package-lock.json (không chạy script cài đặt của gói)."""
     if not shutil.which("npm"):
-        raise RuntimeError("cần cài Node.js 18+ (lệnh node, npm) để dùng Zalo")
-    zst(state="installing", err="")
+        raise RuntimeError(f"cần cài Node.js 18+ (lệnh node, npm) để dùng {why}")
     r = subprocess.run(["npm", "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=ROOT, capture_output=True, text=True)
     if r.returncode:
+        raise RuntimeError(f"cài thư viện cho {why} lỗi: " + (r.stderr or r.stdout)[-300:])
+
+def zalo_deps():
+    """Lần đầu dùng Zalo: cài zca-js."""
+    if (ROOT / "node_modules" / "zca-js").exists():
+        return
+    zst(state="installing", err="")
+    try:
+        npm_ci("Zalo")
+    except RuntimeError:
         zst(state="off", err="cài zca-js lỗi")
-        raise RuntimeError("cài zca-js lỗi: " + (r.stderr or r.stdout)[-300:])
+        raise
 
 def zalo_login(wait=False):
     """Tạo mã QR (state/zalo/qr.png, web hiện luôn); quét xong thì zalo_loop tự chạy cầu nối."""
@@ -2316,7 +2325,14 @@ def act(fn, toast=False):
     return run
 
 
-GETS = {"/api/state": api_state, "/api/agent": api_agent, "/api/system": api_system, "/api/log": api_log,
+def desk_on(q=None):
+    """🖥 Màn hình: VNC trên máy có đang nghe không (để trang desk báo đúng lý do khi chưa nối được)."""
+    with suppress(OSError):
+        socket.create_connection(("127.0.0.1", DESK_PORT), timeout=1).close()
+        return {"on": True}
+    return {"on": False}
+
+GETS = {"/api/desk": desk_on, "/api/state": api_state, "/api/agent": api_agent, "/api/system": api_system, "/api/log": api_log,
         "/api/settings": get_settings, "/api/zalo": api_zalo, "/api/viec": lambda q: {"text": VIEC.read_text(encoding="utf-8") if VIEC.exists() else ""}}
 POSTS = {
     "/api/send": web_send,
@@ -2336,6 +2352,22 @@ POSTS = {
     "/api/system/quit": lambda d: quit_all(),
     "/api/system/autostart": act(lambda d: set_autostart(bool(d.get("on"))), True),
 }
+def ws_frames(f):
+    """Khung WebSocket trình duyệt gửi (luôn có mask): trả (opcode, dữ liệu). Hết kết nối hoặc khung sai thì dừng."""
+    while len(h := f.read(2)) == 2 and h[1] & 128:
+        n = h[1] & 127
+        if n >= 126:
+            n = int.from_bytes(f.read(2 if n == 126 else 8), "big")
+        mask, data = f.read(4), f.read(n)
+        if len(data) < n:
+            return
+        yield h[0] & 15, (int.from_bytes(data, "big") ^ int.from_bytes((mask * (n // 4 + 1))[:n], "big")).to_bytes(n, "big")
+
+def ws_frame(data, op=2):
+    n = len(data)
+    head = bytes([0x80 | op]) + (bytes([n]) if n < 126 else bytes([126]) + n.to_bytes(2, "big") if n < 65536 else bytes([127]) + n.to_bytes(8, "big"))
+    return head + data
+
 SEC = [("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), ("X-Frame-Options", "DENY")]
 
 
@@ -2361,9 +2393,58 @@ class Web(BaseHTTPRequestHandler):
     def cookie(self, value, age=31536000):
         return ("Set-Cookie", f"tt={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}")
 
+    def desk_ws(self):
+        """🖥 Màn hình: WebSocket của noVNC ↔ VNC 127.0.0.1:DESK_PORT (VNC chỉ nghe localhost, cửa vào duy nhất là web đã đăng nhập)."""
+        origin = urllib.parse.urlparse(self.headers.get("Origin", "")).netloc
+        if origin and origin not in (self.headers.get("Host"), PORTAL):  # trang lạ không mở được màn hình bằng cookie của bạn
+            return self.reply(403, {"error": "sai nguồn"})
+        try:
+            vnc = socket.create_connection(("127.0.0.1", DESK_PORT), timeout=5)
+        except OSError:
+            return self.reply(503, {"error": "máy chưa bật màn hình từ xa (Linux: ./install.sh --desk)"})
+        acc = base64.b64encode(hashlib.sha1((self.headers.get("Sec-WebSocket-Key", "") + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest())
+        proto = (self.headers.get("Sec-WebSocket-Protocol") or "").split(",")[0].strip()
+        self.wfile.write(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + acc
+                         + (f"\r\nSec-WebSocket-Protocol: {proto}".encode() if proto else b"") + b"\r\n\r\n")
+        vnc.settimeout(None)
+        sock, self.close_connection = self.connection, True
+
+        def down():  # VNC → trình duyệt; chỉ luồng này ghi vào socket trình duyệt
+            try:
+                while d := vnc.recv(65536):
+                    sock.sendall(ws_frame(d))
+                sock.sendall(ws_frame(b"", 8))
+            except OSError:
+                pass
+            for x in (sock, vnc):
+                with suppress(OSError):
+                    x.shutdown(socket.SHUT_RDWR)
+        t = threading.Thread(target=down, daemon=True)
+        t.start()
+        try:
+            for op, data in ws_frames(self.rfile):
+                if op == 8:
+                    break
+                if op in (0, 2):
+                    vnc.sendall(data)
+        except OSError:
+            pass
+        with suppress(OSError):
+            vnc.shutdown(socket.SHUT_RDWR)
+        t.join(5)
+        vnc.close()
+
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
         q = dict(urllib.parse.parse_qsl(u.query))
+        if u.path == "/desk":
+            if not self.authed():
+                return self.reply(303, headers=[("Location", "/")])
+            if not (NOVNC / "core" / "rfb.js").exists():
+                npm_ci("Màn hình")
+            csp = ("default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; "
+                   "connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+            return self.reply(200, (ROOT / "desk.html").read_bytes(), "text/html; charset=utf-8", [("Content-Security-Policy", csp)])
         if u.path == "/":
             if q.get("t") and same(q["t"], web_token()):  # link đăng nhập gửi qua /web trên Telegram
                 return self.reply(303, headers=[("Location", "/"), self.cookie(web_token())])
@@ -2373,6 +2454,13 @@ class Web(BaseHTTPRequestHandler):
         if not self.authed():
             return self.reply(401, {"error": "Chưa đăng nhập"})
         try:
+            if u.path == "/api/desk" and self.headers.get("Upgrade", "").lower() == "websocket":
+                return self.desk_ws()
+            if u.path.startswith("/novnc/"):
+                p = (NOVNC / u.path[7:]).resolve()
+                if p.suffix != ".js" or not p.is_relative_to(NOVNC) or not p.is_file():
+                    return self.reply(404, {"error": "không có"})
+                return self.reply(200, p.read_bytes(), "text/javascript; charset=utf-8")
             if u.path == "/api/file":
                 p = Path(q.get("path", "")).expanduser().resolve()
                 if not servable(p):

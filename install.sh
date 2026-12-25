@@ -1,10 +1,55 @@
 #!/bin/sh
 # Cài đặt: ./install.sh             kiểm tra + tự cài phụ thuộc, tạo .env, xin mọi quyền cần thiết một lần
 #          ./install.sh --autostart  thêm: gateway chạy nền, tự bật lại khi khởi động máy (launchd / systemd)
+#          ./install.sh --desk       bật 🖥 Màn hình trên web: điều khiển máy từ xa, cả màn hình đăng nhập (Linux: x11vnc; macOS: hướng dẫn)
 # Máy để không người trông: chạy với --autostart và ngồi cạnh đến hết (nhập mật khẩu máy, bấm cho phép vài lần).
 set -e
 cd "$(dirname "$0")"
 DIR=$(pwd)
+if [ "$1" = "--desk" ]; then  # VNC chỉ nghe 127.0.0.1: cửa vào duy nhất là trang quản trị đã đăng nhập
+  if [ "$(uname)" = Darwin ]; then
+    echo "macOS: bật Cài đặt hệ thống → Cài đặt chung → Chia sẻ → Chia sẻ màn hình. Trên web nhập tài khoản máy khi được hỏi."
+    echo "Lưu ý: Chia sẻ màn hình của macOS mở cho cả mạng LAN (cổng 5900), chỉ bật ở mạng tin cậy."
+    exit 0
+  fi
+  command -v x11vnc >/dev/null 2>&1 || sudo apt-get install -y --no-install-recommends x11vnc
+  sudo tee /usr/local/bin/agent-team-desk >/dev/null <<'DESK'
+#!/bin/sh
+# Agent Team · 🖥 Màn hình: x11vnc cho màn hình đang hiện trên máy (cả màn hình đăng nhập), chỉ nghe 127.0.0.1:5900.
+# Đổi màn hình (đăng nhập xong, đăng xuất, đổi người dùng) thì dừng x11vnc rồi bắt màn hình mới.
+# ponytail: chỉ màn hình Xorg; phiên Wayland x11vnc không bắt được (lúc đăng nhập chọn "Ubuntu on Xorg").
+while :; do
+  vt=$(cat /sys/class/tty/tty0/active 2>/dev/null)
+  pid=$(pgrep -a Xorg | awk -v v=" vt${vt#tty}( |\$)" '$0 ~ v {print $1; exit}')
+  disp=$([ -n "$pid" ] && ss -xlpn | grep "pid=$pid," | grep -o 'X11-unix/X[0-9]*' | head -1 | sed 's#X11-unix/X#:#')
+  if [ -z "$disp" ]; then sleep 3; continue; fi
+  auth=$(tr '\0' '\n' < /proc/$pid/cmdline | sed -n '/^-auth$/{n;p;q;}')
+  x11vnc -display "$disp" -auth "${auth:-guess}" -localhost -rfbport 5900 -shared -forever -nopw -noxdamage -repeat -quiet &
+  x=$!
+  while kill -0 $x 2>/dev/null && kill -0 $pid 2>/dev/null && [ "$(cat /sys/class/tty/tty0/active)" = "$vt" ]; do sleep 2; done
+  kill $x 2>/dev/null; wait $x 2>/dev/null
+  sleep 1
+done
+DESK
+  sudo chmod 755 /usr/local/bin/agent-team-desk
+  sudo tee /etc/systemd/system/agent-team-desk.service >/dev/null <<'DESK'
+[Unit]
+Description=Agent Team: man hinh tu xa (x11vnc, chi 127.0.0.1)
+After=display-manager.service
+
+[Service]
+ExecStart=/usr/local/bin/agent-team-desk
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=graphical.target
+DESK
+  sudo systemctl daemon-reload
+  sudo systemctl enable --now agent-team-desk
+  echo "Xong: trang quản trị → 🖥 Màn hình. Gỡ: sudo systemctl disable --now agent-team-desk"
+  exit 0
+fi
 miss=
 need() { command -v "$1" >/dev/null 2>&1 || { echo "THIẾU $1: $2"; miss=1; }; }
 need python3 "cài Python 3.9 trở lên"

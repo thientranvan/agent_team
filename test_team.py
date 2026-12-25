@@ -272,6 +272,41 @@ if os.geteuid():  # file được phép xem nhưng hệ điều hành chặn đ�
     locked = team.UPLOADS / "khoa.txt"; locked.write_text("x"); locked.chmod(0)
     code, body, _ = call(f"/api/file?path={locked}", cookie=ck)
     assert code == 403 and "gửi lại" in body["error"], (code, body)
+# 🖥 Màn hình: WebSocket ↔ VNC (VNC giả trả lại đúng byte nhận được); không cookie hoặc trang lạ thì không mở được
+vnc = team.socket.socket(); vnc.bind(("127.0.0.1", 0)); vnc.listen(4); team.DESK_PORT = vnc.getsockname()[1]
+def echo():
+    c, _ = vnc.accept(); c.sendall(b"RFB 003.008\n")
+    while d := c.recv(65536):
+        c.sendall(d)
+threading.Thread(target=echo, daemon=True).start()
+def ws(cookie, origin=None):
+    c = team.socket.create_connection(("127.0.0.1", srv.server_address[1]), timeout=5)
+    c.sendall(("GET /api/desk HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+               "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n"
+               + (f"Cookie: {cookie}\r\n" if cookie else "") + (f"Origin: {origin}\r\n" if origin else "") + "\r\n").encode())
+    return c, c.makefile("rb")
+def frame(f):
+    h = f.read(2); n = h[1] & 127
+    n = int.from_bytes(f.read(2 if n == 126 else 8), "big") if n >= 126 else n
+    return h[0] & 15, f.read(n)
+assert ws("")[1].readline().split()[1] == b"401"
+assert ws(ck, "http://evil.example")[1].readline().split()[1] == b"403"
+c, f = ws(ck, "http://127.0.0.1")
+head, hdr = f.readline(), b"".join(iter(f.readline, b"\r\n"))
+assert b" 101 " in head and b"s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" in hdr, (head, hdr)  # khóa mẫu của RFC 6455
+assert frame(f) == (2, b"RFB 003.008\n")
+big, mask = os.urandom(70000), b"\x01\x02\x03\x04"
+c.sendall(bytes([0x82, 0xFF]) + len(big).to_bytes(8, "big") + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(big)))
+got = b""
+while len(got) < len(big):
+    got += frame(f)[1]
+assert got == big
+c.sendall(bytes([0x88, 0x80]) + mask); c.close()
+assert call("/api/desk", cookie=ck)[1] == {"on": True}
+assert call("/novnc/../../../.env", cookie=ck)[0] == call("/novnc/x.css", cookie=ck)[0] == 404
+vnc.close()
+assert call("/api/desk", cookie=ck)[1] == {"on": False}
+print("ok desk")
 team.say("tin bot", [[team.btn("✅", "ok")]])
 new = call(f"/api/state?since={st['offset']}&gen={st['gen']}", cookie=ck)[1]["chat"]
 assert new[0]["kind"] == "bot" and new[0]["mid"] == 7 and new[0]["buttons"][0][0]["callback_data"] == "ok", new
