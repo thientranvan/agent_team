@@ -770,6 +770,12 @@ for i in range(n + 1):
 assert team.help_view("x")[0] == team.help_view(99)[0] == team.help_view(0)[0]
 print("ok help")
 
+# bảng Markdown → gạch đầu dòng (Telegram không hiển thị bảng), code giữ nguyên
+h = team.md("Đội:\n| Agent | Việc |\n|---|:--:|\n| ✍️ **Nội dung** | bài FB |\n| 📊 Số liệu | đơn, tồn kho |\n```\n| a | b |\n```")
+assert h.startswith("Đội:\n<b>Agent · Việc</b>\n• ✍️ <b>Nội dung</b> · bài FB\n• 📊 Số liệu · đơn, tồn kho\n"), h
+assert "<pre>| a | b |\n</pre>" in h and "---" not in h, h
+print("ok table")
+
 # agent đang bận: trợ lý phải chọn --wait (việc mới, chờ soát đạt) / --add (bổ sung việc đang làm) / --restart (gấp, sai hướng)
 import json as _j
 team.HOLD = team.STATE / "hold"
