@@ -2441,7 +2441,10 @@ class Web(BaseHTTPRequestHandler):
             if not self.authed():
                 return self.reply(303, headers=[("Location", "/")])
             if not (NOVNC / "core" / "rfb.js").exists():
-                npm_ci("Màn hình")
+                try:
+                    npm_ci("Màn hình")
+                except RuntimeError as e:
+                    return self.reply(500, f"Chưa mở được trình xem màn hình: {e}. Cài xong tải lại trang.".encode(), "text/plain; charset=utf-8")
             csp = ("default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; "
                    "connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
             return self.reply(200, (ROOT / "desk.html").read_bytes(), "text/html; charset=utf-8", [("Content-Security-Policy", csp)])
