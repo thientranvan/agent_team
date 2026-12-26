@@ -355,6 +355,32 @@ for b in (b"\x89PNG1", b"\x89PNG2"):
     team.web_upload(b, {"X-Filename": "anh-dan.png", "X-Text": ""})
 new = sorted(set(team.UPLOADS.glob("*anh-dan*")) - before)
 assert len(new) == 2 and {p.read_bytes() for p in new} == {b"\x89PNG1", b"\x89PNG2"} and all(p.suffix == ".png" for p in new), new
+# ảnh dán ở ô nhập rồi Enter: 2 ảnh + lời nhắn + trích dẫn = MỘT tin (1 dòng chat, 1 album Telegram, 1 tin trợ lý)
+tgs, real_tg = [], team.tg
+team.tg = lambda m, d, files=None, timeout=30: tgs.append((m, d, files)) or {"message_id": 8}
+bd = "BOUNDARY42"
+mp = lambda name, val, fn="": (f'--{bd}\r\nContent-Disposition: form-data; name="{name}"' + (f'; filename="{fn}"\r\nContent-Type: image/png' if fn else "")
+                               + "\r\n\r\n").encode() + val + b"\r\n"
+body = mp("text", "xem 2 lỗi".encode()) + mp("reply", "Báo cáo xong\nmục 3".encode()) + mp("quote", b"") \
+       + mp("file", b"\x89PNGa", "anh-dan.png") + mp("file", b"\x89PNGb", "anh-dan.png") + f"--{bd}--\r\n".encode()
+req = urllib.request.Request(base + "/api/upload", body, {"Cookie": ck, "X-Team": "1", "Content-Type": f"multipart/form-data; boundary={bd}"})
+assert urllib.request.urlopen(req).status == 200
+e = json.loads(team.CHATLOG.read_text().splitlines()[-1])
+assert e["kind"] == "file" and len(e["paths"]) == 2 and e["path"] == e["paths"][0] and e["html"] == "<blockquote>Báo cáo xong\nmục 3</blockquote>xem 2 lỗi", e
+assert [Path(x).read_bytes() for x in e["paths"]] == [b"\x89PNGa", b"\x89PNGb"] and e["paths"][0] != e["paths"][1], e
+assert len(tgs) == 1 and tgs[0][0] == "sendMediaGroup" and len(tgs[0][2]) == 2, tgs
+media = json.loads(tgs[0][1]["media"])
+assert [m["type"] for m in media] == ["photo", "photo"] and media[0]["caption"] == "👤 Bạn (từ web): xem 2 lỗi" and "caption" not in media[1], media
+assert sent[-1] == ("main", "(Người dùng trả lời tin: «Báo cáo xong»)\nxem 2 lỗi\n" + "\n".join(f"(Người dùng gửi file: {x})" for x in e["paths"])), sent[-1]
+def tg_no_photo(m, d, files=None, timeout=30):  # Telegram từ chối kiểu ảnh (ảnh quá dài): gửi lại dạng file
+    if m == "sendMediaGroup" and '"photo"' in d["media"]:
+        raise urllib.error.HTTPError("u", 400, "PHOTO_INVALID_DIMENSIONS", {}, None)
+    return tgs.append((m, d, files)) or {}
+tgs.clear(); team.tg = tg_no_photo
+team.post_files([("a.png", b"1"), ("b.png", b"2")], "")
+assert len(tgs) == 1 and [m["type"] for m in json.loads(tgs[0][1]["media"])] == ["document", "document"], tgs
+assert sent[-1][1] == "\n".join(f"(Người dùng gửi file: {x})" for x in json.loads(team.CHATLOG.read_text().splitlines()[-1])["paths"]), sent[-1]  # không chữ: chỉ ảnh
+team.tg = real_tg
 srv.shutdown()
 print("ok web")
 

@@ -26,6 +26,8 @@ import argparse, base64, collections, fcntl, hashlib, hmac, html, io, itertools,
 import socket, subprocess, sys, tarfile, tempfile, threading, time, uuid, webbrowser
 from datetime import datetime, timedelta
 import urllib.error, urllib.parse, urllib.request
+import email.policy
+from email.parser import BytesParser
 from contextlib import contextmanager, suppress
 from stat import S_ISSOCK
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -2230,22 +2232,60 @@ def web_viec(d):
 
 
 def web_upload(body, headers):
-    name = re.sub(r"[^\w.\-]", "_", urllib.parse.unquote(headers.get("X-Filename") or "file"))[-100:]
-    text = urllib.parse.unquote(headers.get("X-Text") or "").strip()
-    UPLOADS.mkdir(exist_ok=True)
-    stem, ext, n = f"{time.strftime('%Y%m%d-%H%M%S')}-{Path(name).stem}", Path(name).suffix, 1
-    dest = UPLOADS / f"{stem}{ext}"
-    while dest.exists():  # cùng giây cùng tên (dán 2 ảnh liền): không ghi đè ảnh trước
-        n += 1
-        dest = UPLOADS / f"{stem}-{n}{ext}"
-    dest.write_bytes(body)
-    chatlog(kind="file", path=str(dest.resolve()), html=esc(text), via="web", user=True)
-    try:  # gửi sang Telegram để hai bên giống nhau
-        tg("sendDocument", {"chat_id": CHAT_ID, "caption": f"👤 Bạn (từ web): {text}"[:1024]}, {"document": dest}, timeout=300)
-    except Exception as e:
-        say(f"👤 <i>Bạn (từ web) gửi file</i> <code>{esc(dest.name)}</code> (không chuyển được sang Telegram: {esc(e)})", log=False)
-    to_main(f"{text}\n(Người dùng gửi file: {dest})".strip())
+    """Nút đính kèm, kéo thả: 1 file, body là nội dung file. Ảnh dán ở ô nhập: multipart nhiều file + lời nhắn + trích dẫn."""
+    if not (headers.get("Content-Type") or "").startswith("multipart/form-data"):
+        post_files([(urllib.parse.unquote(headers.get("X-Filename") or "file"), body)], urllib.parse.unquote(headers.get("X-Text") or "").strip())
+        return {"ok": True}
+    msg = BytesParser(policy=email.policy.HTTP).parsebytes(f"Content-Type: {headers['Content-Type']}\r\n\r\n".encode() + body)
+    files, f = [], {}
+    for part in msg.iter_parts():
+        data = part.get_payload(decode=True) or b""
+        if part.get_filename() is not None:
+            files.append((urllib.parse.unquote(part.get_filename()), data))
+        else:
+            f[part.get_param("name", header="content-disposition")] = data.decode("utf-8", "replace")
+    if not files:
+        raise ValueError("không có file")
+    post_files(files, (f.get("text") or "").strip(), f.get("reply") or "", f.get("quote") or "")
     return {"ok": True}
+
+def post_files(files, text, reply="", quote=""):
+    """Người dùng gửi 1 hay nhiều file từ web kèm lời nhắn = MỘT tin: 1 dòng chat web, 1 tin hoặc 1 album Telegram, 1 tin cho trợ lý."""
+    UPLOADS.mkdir(exist_ok=True)
+    paths = []
+    for name, body in files:
+        name = re.sub(r"[^\w.\-]", "_", name or "file")[-100:]
+        stem, ext, n = f"{time.strftime('%Y%m%d-%H%M%S')}-{Path(name).stem}", Path(name).suffix, 1
+        dest = UPLOADS / f"{stem}{ext}"
+        while dest.exists():  # cùng giây cùng tên (dán 2 ảnh liền): không ghi đè ảnh trước
+            n += 1
+            dest = UPLOADS / f"{stem}-{n}{ext}"
+        dest.write_bytes(body)
+        paths.append(dest.resolve())
+    q = clip((quote or reply).strip(), 300)
+    chatlog(kind="file", path=str(paths[0]), **({"paths": [str(x) for x in paths]} if len(paths) > 1 else {}),
+            html=(f"<blockquote>{esc(q)}</blockquote>" if q else "") + esc(text), via="web", user=True)
+    cap = ("👤 Bạn (từ web)" + (f": {text}" if text else ""))[:1024]
+    photo = all(x.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp") and x.stat().st_size <= 10 * 2**20 for x in paths)
+    def send(kind):  # gửi sang Telegram để hai bên giống nhau; nhiều file thì gộp album (tối đa 10 file/album)
+        for i in range(0, len(paths), 10):
+            grp = paths[i:i + 10]
+            if len(grp) == 1:
+                tg("sendDocument", {"chat_id": CHAT_ID, "caption": cap if i == 0 else ""}, {"document": grp[0]}, timeout=300)
+                continue
+            media = [{"type": kind, "media": f"attach://f{j}", **({"caption": cap} if i == j == 0 else {})} for j in range(len(grp))]
+            tg("sendMediaGroup", {"chat_id": CHAT_ID, "media": json.dumps(media, ensure_ascii=False)},
+               {f"f{j}": x for j, x in enumerate(grp)}, timeout=300)
+    try:
+        try:
+            send("photo" if photo else "document")
+        except urllib.error.HTTPError:
+            if not photo:
+                raise
+            send("document")  # ảnh quá dài/quá lớn với kiểu ảnh của Telegram (vd chụp cả trang): gửi dạng file
+    except Exception as e:
+        say(f"👤 <i>Bạn (từ web) gửi file</i> {', '.join(f'<code>{esc(x.name)}</code>' for x in paths)} (không chuyển được sang Telegram: {esc(e)})", log=False)
+    to_main(replied(reply, quote) + "\n".join([text] + [f"(Người dùng gửi file: {x})" for x in paths]).strip())
 
 
 def web_spawn(d):
@@ -2491,7 +2531,7 @@ class Web(BaseHTTPRequestHandler):
         if u.path == "/":
             if q.get("t") and same(q["t"], web_token()):  # link đăng nhập gửi qua /web trên Telegram
                 return self.reply(303, headers=[("Location", "/"), self.cookie(web_token())])
-            csp = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; "
+            csp = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; "  # blob: ảnh dán chờ gửi
                    "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
             return self.reply(200, (ROOT / "web.html").read_bytes(), "text/html; charset=utf-8", [("Content-Security-Policy", csp)])
         if not self.authed():

@@ -220,6 +220,10 @@ body.offline .banner{display:block}
 .quick button:hover{color:var(--text);border-color:rgba(62,232,255,.5)}
 .rep{border:0;background:none;color:inherit;opacity:.5;cursor:pointer;padding:0 0 0 10px;font-size:13px;line-height:1} .rep:hover,.rep:focus-visible{opacity:1}
 .reply-bar{flex:none;display:flex;align-items:center;gap:8px;margin:0 16px -4px;padding:6px 6px 6px 12px;border-left:3px solid var(--cyan);border-radius:10px;background:rgba(62,232,255,.07);font-size:13px;color:var(--muted)}
+.pend{flex:none;display:flex;flex-wrap:wrap;gap:10px;margin:0 16px -4px;padding:10px 4px 2px} .pend[hidden]{display:none}
+.pend .pi{position:relative} .pend img{display:block;width:64px;height:64px;object-fit:cover;border-radius:10px;border:1px solid var(--line2)}
+.pend .pi button{position:absolute;top:-7px;right:-7px;width:22px;height:22px;padding:0;border-radius:50%;border:1px solid var(--line2);background:#0b1222;color:inherit;cursor:pointer;line-height:1}
+.thumbs{display:flex;flex-wrap:wrap;gap:6px} .thumbs .thumb{max-width:150px;max-height:150px}
 .reply-bar[hidden]{display:none} .reply-bar .grow{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0} .reply-bar .icon-btn{width:28px;height:28px}
 .zqr{width:220px;max-width:100%;background:#fff;padding:8px;border-radius:12px;display:block;margin:8px 0}
 .composer{flex:none;display:flex;align-items:flex-end;gap:8px;padding:10px 16px 16px}
@@ -385,9 +389,10 @@ html[data-fx=off] *,html[data-fx=off] *::before,html[data-fx=off] *::after{anima
       <button>📊 Trạng thái</button><button>📜 Tiến độ</button><button>⏹ Dừng việc</button><button>☀️ Điểm tin</button><button>❓ Hướng dẫn</button>
     </div>
     <div class="reply-bar" id="reply-bar" hidden><span>↩</span><span class="grow" id="reply-text"></span><button type="button" class="icon-btn" id="reply-x" title="Bỏ trích dẫn" aria-label="Bỏ trích dẫn">✕</button></div>
+    <div class="pend" id="pend" hidden aria-label="Ảnh sẽ gửi kèm tin"></div>
     <form class="composer" id="composer">
       <label class="icon-btn attach" title="Gửi file (≤ 50MB)" aria-label="Gửi file">📎<input type="file" id="file" hidden></label>
-      <textarea id="input" rows="1" placeholder="Nhắn cho trợ lý…" title="Enter gửi, Shift+Enter xuống dòng; dán ảnh (Ctrl+V) là gửi ảnh"></textarea>
+      <textarea id="input" rows="1" placeholder="Nhắn cho trợ lý…" title="Enter gửi, Shift+Enter xuống dòng; dán ảnh (Ctrl+V) để gửi kèm"></textarea>
       <button class="btn primary" type="submit">Gửi</button>
     </form>
     <div class="drop">Thả file vào đây để gửi</div>
@@ -500,15 +505,19 @@ const safe = html => clean(new DOMParser().parseFromString("<body>" + html + "</
 function fillMsg(el, e) {
   el.textContent = "";
   const b = document.createElement("div"); b.className = "bubble";
-  if (e.kind === "file" && e.path) {
-    const name = e.path.split("/").pop(), a = document.createElement("a");
-    a.className = "file"; a.href = fileUrl(e.copy || e.path); a.target = "_blank"; a.rel = "noopener";
-    if (/\.(jpe?g|png|gif|webp|bmp)$/i.test(name)) {  // ảnh: hiện ảnh thu nhỏ, bấm mở ảnh lớn ở tab mới
-      const im = new Image(); im.className = "thumb"; im.alt = name; im.title = "Bấm để xem ảnh lớn"; im.src = a.href;
-      im.onload = () => { if (stuck) toBottom(); };  // ảnh tải xong khung cao thêm: vẫn bám đáy
-      a.append(im);
-    } else a.innerHTML = `<span class="file-ico">${fileIcon(name)}</span><span class="file-name">${esc(name)}</span>`;
-    b.append(a);
+  if (e.kind === "file" && e.path) {  // 1 tin có thể kèm nhiều file (ảnh dán ở ô nhập): e.paths
+    const box = document.createElement("div"); if (e.paths) box.className = "thumbs";
+    for (const [href, path] of e.paths ? e.paths.map(x => [x, x]) : [[e.copy || e.path, e.path]]) {
+      const name = path.split("/").pop(), a = document.createElement("a");
+      a.className = "file"; a.href = fileUrl(href); a.target = "_blank"; a.rel = "noopener";
+      if (/\.(jpe?g|png|gif|webp|bmp)$/i.test(name)) {  // ảnh: hiện ảnh thu nhỏ, bấm mở ảnh lớn ở tab mới
+        const im = new Image(); im.className = "thumb"; im.alt = name; im.title = "Bấm để xem ảnh lớn"; im.src = a.href;
+        im.onload = () => { if (stuck) toBottom(); };  // ảnh tải xong khung cao thêm: vẫn bám đáy
+        a.append(im);
+      } else a.innerHTML = `<span class="file-ico">${fileIcon(name)}</span><span class="file-name">${esc(name)}</span>`;
+      box.append(a);
+    }
+    b.append(box);
   }
   if (e.html) { const body = document.createElement("div"); body.className = "body"; body.append(safe(e.html)); b.append(body); }
   const meta = document.createElement("div"); meta.className = "meta";
@@ -1202,23 +1211,50 @@ async function upload(f) {
 }
 
 /* ---- gắn sự kiện ---- */
+let pend = [];  // ảnh dán ở ô nhập, chờ Enter gửi cùng lời nhắn (như ChatGPT)
+function drawPend() {
+  const box = $("#pend"); box.hidden = !pend.length;
+  box.replaceChildren(...pend.map((x, i) => {
+    const d = document.createElement("div"); d.className = "pi";
+    d.innerHTML = `<img alt="${esc(x.file.name)}" src="${x.url}"><button type="button" title="Bỏ ảnh này" aria-label="Bỏ ảnh ${i + 1}">×</button>`;
+    d.querySelector("button").onclick = () => { URL.revokeObjectURL(x.url); pend.splice(i, 1); drawPend(); input.focus(); };
+    return d;
+  }));
+}
+async function sendFiles(text) {  // MỘT tin: mọi ảnh đang chờ + lời nhắn (+ trích dẫn) → khung chat, Telegram, trợ lý đều thấy là 1 tin
+  const files = pend.map(x => x.file);
+  if (files.reduce((n, f) => n + f.size, 0) > 50 * 1048576) return toast("Ảnh cộng lại lớn hơn 50MB", true), false;
+  const fd = new FormData(); fd.append("text", text);
+  if (quote) { fd.append("reply", quote.reply); fd.append("quote", quote.quote); }
+  files.forEach(f => fd.append("file", f, encodeURIComponent(f.name)));
+  toast(`Đang gửi ${files.length} ảnh…`);
+  try {
+    const r = await fetch("api/upload", {method: "POST", body: fd, headers: {"X-Team": "1"}});
+    if (r.status === 401) return showLogin(), false;
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Lỗi " + r.status);
+    pend.forEach(x => URL.revokeObjectURL(x.url)); pend = []; drawPend(); clearReply(); stuck = true; toBottom();
+    toast(`Đã gửi ${files.length} ảnh`); return true;
+  } catch (e) { toast(e.message, true); return false; }
+}
 $("#composer").onsubmit = async e => {
   e.preventDefault();
-  const text = input.value.trim(); if (!text) return;
+  const text = input.value.trim(); if (!text && !pend.length) return;
   input.value = ""; autosize();
-  if (!await sendText(text)) { input.value = text; autosize(); }
+  if (!await (pend.length ? sendFiles(text) : sendText(text))) { input.value = text; autosize(); }
 };
 input.addEventListener("keydown", e => { if (isSend(e)) { e.preventDefault(); $("#composer").requestSubmit(); } });
 input.addEventListener("input", autosize);
 $("#file").onchange = () => { const f = $("#file").files[0]; if (f) upload(f); $("#file").value = ""; };
-input.addEventListener("paste", async e => {  // dán ảnh (chụp màn hình, «Sao chép ảnh») là gửi luôn; có chữ thì dán chữ như cũ
+input.addEventListener("paste", e => {  // dán ảnh (chụp màn hình, «Sao chép ảnh»): hiện thu nhỏ trên ô nhập, Enter mới gửi; có chữ thì dán chữ như cũ
   const cd = e.clipboardData, imgs = [...(cd?.files || [])].filter(f => f.type.startsWith("image/"));
   if (!imgs.length || cd.getData("text/plain")) return;  // chép ô Excel/Word kèm ảnh xem trước: vẫn là dán chữ
   e.preventDefault();
   for (const f of imgs) {  // ảnh dán thường không tên hoặc tên chung: đặt tên có đuôi đúng để khung chat hiện ảnh thu nhỏ
     const ext = f.type.slice(6).replace("jpeg", "jpg").replace(/\W.*/, "") || "png";
-    await upload(/\.\w+$/.test(f.name) ? f : new File([f], `anh-dan.${ext}`, {type: f.type}));
+    const file = /\.\w+$/.test(f.name) ? f : new File([f], `anh-dan.${ext}`, {type: f.type});
+    pend.push({file, url: URL.createObjectURL(file)});
   }
+  drawPend();
 });
 const chat = $("#chat");
 chat.addEventListener("dragover", e => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); chat.classList.add("dragging"); } });
