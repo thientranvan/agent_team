@@ -6,18 +6,21 @@
 set -e
 cd "$(dirname "$0")"
 DIR=$(pwd)
-if [ "$1" = "--desk" ]; then  # VNC chỉ nghe 127.0.0.1: cửa vào duy nhất là trang quản trị đã đăng nhập
+if [ "$1" = "--desk" ]; then  # VNC không mở cổng mạng nào: cửa vào duy nhất là trang quản trị đã đăng nhập
   if [ "$(uname)" = Darwin ]; then
     echo "macOS: bật Cài đặt hệ thống → Cài đặt chung → Chia sẻ → Chia sẻ màn hình. Trên web nhập tài khoản máy khi được hỏi."
     echo "Lưu ý: Chia sẻ màn hình của macOS mở cho cả mạng LAN (cổng 5900), chỉ bật ở mạng tin cậy."
     exit 0
   fi
+  GW=${SUDO_USER:-$(id -un)}  # user chạy Agent Team: chỉ user này nối được vào màn hình
   command -v x11vnc >/dev/null 2>&1 || sudo apt-get install -y --no-install-recommends x11vnc
-  sudo tee /usr/local/bin/agent-team-desk >/dev/null <<'DESK'
-#!/bin/sh
-# Agent Team · 🖥 Màn hình: x11vnc cho màn hình đang hiện trên máy (cả màn hình đăng nhập), chỉ nghe 127.0.0.1:5900.
+  { printf '#!/bin/sh\nGW=%s\n' "$GW"; cat <<'DESK'; } | sudo tee /usr/local/bin/agent-team-desk >/dev/null
+# Agent Team · 🖥 Màn hình: x11vnc cho màn hình đang hiện trên máy (cả màn hình đăng nhập).
+# Chỉ nghe unix socket /run/agent-team-desk/vnc.sock (thư mục chỉ $GW vào được), không mở cổng TCP: cổng 5900 có thể
+# là VNC của máy ảo (QEMU/libvirt) hay phần mềm khác, nối nhầm là ra màn hình máy khác.
 # Đổi màn hình (đăng nhập xong, đăng xuất, đổi người dùng) thì dừng x11vnc rồi bắt màn hình mới.
 # ponytail: chỉ màn hình Xorg; phiên Wayland x11vnc không bắt được (lúc đăng nhập chọn "Ubuntu on Xorg").
+D=/run/agent-team-desk
 while :; do
   vt=$(cat /sys/class/tty/tty0/active 2>/dev/null)
   pid=$(pgrep -a Xorg | awk -v v=" vt${vt#tty}( |\$)" '$0 ~ v {print $1; exit}')
@@ -25,8 +28,13 @@ while :; do
   if [ -z "$disp" ]; then sleep 3; continue; fi
   auth=$(tr '\0' '\n' < /proc/$pid/cmdline | sed -n '/^-auth$/{n;p;q;}')
   u=$(ps -o uid= -p "$pid" | tr -d " ")  # chạy bằng user của Xorg (tvt, gdm): root thì Xorg không chia bộ nhớ hình (MIT-SHM BadAccess)
-  env HOME=/tmp setpriv --reuid="$u" --regid="$(id -g "$u")" --init-groups x11vnc -display "$disp" -auth "${auth:-guess}" -localhost -rfbport 5900 -shared -forever -nopw -noxdamage -repeat -quiet &
+  rm -rf "$D"; install -d -m 700 -o "$u" "$D"  # x11vnc (user $u) tạo socket ở đây
+  # -rfbport 0 -rfbportv6 -1: không cổng TCP nào (IPv6 libvncserver tự mở 5900 nếu không tắt); KHÔNG -localhost: nó chặn cả client qua unix socket
+  env HOME=/tmp setpriv --reuid="$u" --regid="$(id -g "$u")" --init-groups x11vnc -display "$disp" -auth "${auth:-guess}" \
+    -unixsock "$D/vnc.sock" -rfbport 0 -rfbportv6 -1 -noipv6 -shared -forever -nopw -noxdamage -repeat -quiet &
   x=$!
+  i=0; while [ ! -S "$D/vnc.sock" ] && [ $i -lt 40 ] && kill -0 $x 2>/dev/null; do sleep 0.25; i=$((i + 1)); done
+  chown -R "$GW" "$D"  # x11vnc đã nghe xong: giao thư mục + socket cho $GW (màn hình đăng nhập do gdm giữ vẫn nối được)
   while kill -0 $x 2>/dev/null && kill -0 $pid 2>/dev/null && [ "$(cat /sys/class/tty/tty0/active)" = "$vt" ]; do sleep 2; done
   kill $x 2>/dev/null; wait $x 2>/dev/null
   sleep 1
@@ -35,7 +43,7 @@ DESK
   sudo chmod 755 /usr/local/bin/agent-team-desk
   sudo tee /etc/systemd/system/agent-team-desk.service >/dev/null <<'DESK'
 [Unit]
-Description=Agent Team: man hinh tu xa (x11vnc, chi 127.0.0.1)
+Description=Agent Team: man hinh tu xa (x11vnc, chi unix socket)
 After=display-manager.service
 
 [Service]

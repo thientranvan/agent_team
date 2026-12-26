@@ -27,6 +27,7 @@ import socket, subprocess, sys, tarfile, tempfile, threading, time, uuid, webbro
 from datetime import datetime, timedelta
 import urllib.error, urllib.parse, urllib.request
 from contextlib import contextmanager, suppress
+from stat import S_ISSOCK
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
 
@@ -78,7 +79,8 @@ LOG_MAX = 10 * 2**20
 CHATLOG, CHAT_MAX = STATE / "chat.jsonl", 5 * 2**20  # toàn bộ cuộc chat, giao diện web đọc để hiện giống hệt Telegram
 TALK = STATE / "talk.jsonl"  # mọi tin giữa người dùng, agent, phiên tmux: panel agent hiện nó nghe gì, nói gì
 ZALO = STATE / "zalo"  # cầu nối Zalo (zalo.mjs): phiên đăng nhập, trạng thái, mọi tin nhận được
-DESK_PORT = int(E("DESK_PORT", "") or 5900)  # 🖥 Màn hình: VNC trên máy này (x11vnc của ./install.sh --desk; macOS: Chia sẻ màn hình)
+DESK_SOCK = Path("/run/agent-team-desk/vnc.sock")  # 🖥 Màn hình (Linux): x11vnc của ./install.sh --desk, không mở cổng TCP nào
+DESK_PORT = int(E("DESK_PORT", "") or 5900)  # 🖥 Màn hình (macOS): cổng của Chia sẻ màn hình
 NOVNC = ROOT / "node_modules" / "@novnc" / "novnc"  # trình xem VNC chạy trong trình duyệt (desk.html)
 ZALO_AGENT = E("ZALO_AGENT", "").strip()  # trống = mọi agent đọc/gửi Zalo; có tên = chỉ agent đó (trợ lý vẫn đọc được)
 ZALO_HOW = """
@@ -767,7 +769,7 @@ def zalo_in(e):
             path.write_bytes(r.read())
     if not text and not path:
         return
-    chatlog(kind="user", html=esc(text) + (f"\n📎 {esc(path.name)}" if path else ""), via="zalo")
+    chatlog(**({"kind": "file", "path": str(path.resolve()), "user": True} if path else {"kind": "user"}), html=esc(text), via="zalo")  # web hiện ảnh/file
     say(f"👤 <i>Bạn (từ Zalo):</i>\n{md(text)}" + (f"\n📎 {esc(path.name)}" if path else ""), log=False)
     word = text.lower().strip(" .!")
     if not path and PLAN.exists() and word in ("ok", "đồng ý", "làm đi", "✅", "hủy", "huỷ", "❌"):  # thay nút ✅/❌ của Telegram
@@ -1548,17 +1550,20 @@ def handle(u):
     if chat != CHAT_ID or user not in ALLOWED:  # chỉ nhận lệnh từ đúng chat + đúng người
         print(f"bỏ qua: chat_id={chat} user_id={user} ({frm.get('first_name')}): {text[:80]}", flush=True)
         return
-    fname = (m.get("document") or {}).get("file_name") or ("ảnh" if "photo" in m else "tin thoại" if "voice" in m else "file")
-    chatlog(kind="user", html=esc(text) + (f"\n📎 {esc(fname)}" if has_file else ""), via="tele")
-    if not has_file and dispatch_cmd(text):
-        return
-    if has_file:
+    if not has_file:
+        chatlog(kind="user", html=esc(text), via="tele")
+        if dispatch_cmd(text):
+            return
+    else:
         try:
             path = save_upload(m)
-            kind = " (tin nhắn thoại)" if "voice" in m else ""
-            text = f"{text}\n(Người dùng gửi file{kind}: {path})".strip()
         except Exception as e:
+            fname = (m.get("document") or {}).get("file_name") or ("ảnh" if "photo" in m else "tin thoại" if "voice" in m else "file")
+            chatlog(kind="user", html=esc(text) + f"\n📎 {esc(fname)}", via="tele")
             return sysmsg(f"không tải được file (bot chỉ nhận file ≤ 20MB): {e}")
+        chatlog(kind="file", path=str(path.resolve()), html=esc(text), via="tele", user=True)  # web hiện ảnh/file như Telegram
+        kind = " (tin nhắn thoại)" if "voice" in m else ""
+        text = f"{text}\n(Người dùng gửi file{kind}: {path})".strip()
     r = m.get("reply_to_message") or {}
     to_main(replied(r.get("text") or r.get("caption"), (m.get("quote") or {}).get("text")) + text)
 
@@ -2325,12 +2330,39 @@ def act(fn, toast=False):
     return run
 
 
+def desk_conn():
+    """Nối VNC màn hình của CHÍNH máy này, trả (socket, byte đã đọc để kiểm). Không chắc là nó thì báo lỗi, không nối thử chỗ khác:
+    cổng 5900 có thể là VNC của máy ảo (QEMU/libvirt autoport) hay phần mềm khác. OSError = chưa bật; RuntimeError = không phải màn hình máy này."""
+    if sys.platform == "darwin":  # Chia sẻ màn hình của Apple chào "RFB 003.889"; QEMU, VNC khác chào bản chuẩn 003.00x
+        s = socket.create_connection(("127.0.0.1", DESK_PORT), timeout=5)
+        hello = b""
+        while len(hello) < 12 and (d := s.recv(12 - len(hello))):
+            hello += d
+        if hello != b"RFB 003.889\n":
+            s.close()
+            raise RuntimeError(f"cổng {DESK_PORT} không phải Chia sẻ màn hình của macOS ({hello[:11].decode(errors='replace') or 'không trả lời'})")
+        return s, hello
+    st = os.lstat(DESK_SOCK)  # thư mục do service root tạo, chỉ user chạy gateway vào được
+    if not S_ISSOCK(st.st_mode) or st.st_uid != os.getuid():
+        raise RuntimeError(f"{DESK_SOCK} không thuộc hệ thống này: chạy lại ./install.sh --desk bằng đúng user chạy Agent Team")
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(5)
+    try:
+        s.connect(str(DESK_SOCK))
+    except OSError:
+        s.close()
+        raise
+    return s, b""
+
 def desk_on(q=None):
-    """🖥 Màn hình: VNC trên máy có đang nghe không (để trang desk báo đúng lý do khi chưa nối được)."""
-    with suppress(OSError):
-        socket.create_connection(("127.0.0.1", DESK_PORT), timeout=1).close()
+    """🖥 Màn hình: có nối được VNC của máy này không (để trang desk báo đúng lý do khi chưa nối được)."""
+    try:
+        desk_conn()[0].close()
         return {"on": True}
-    return {"on": False}
+    except RuntimeError as e:
+        return {"on": False, "err": str(e)}
+    except OSError:
+        return {"on": False}
 
 GETS = {"/api/desk": desk_on, "/api/state": api_state, "/api/agent": api_agent, "/api/system": api_system, "/api/log": api_log,
         "/api/settings": get_settings, "/api/zalo": api_zalo, "/api/viec": lambda q: {"text": VIEC.read_text(encoding="utf-8") if VIEC.exists() else ""}}
@@ -2394,12 +2426,14 @@ class Web(BaseHTTPRequestHandler):
         return ("Set-Cookie", f"tt={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}")
 
     def desk_ws(self):
-        """🖥 Màn hình: WebSocket của noVNC ↔ VNC 127.0.0.1:DESK_PORT (VNC chỉ nghe localhost, cửa vào duy nhất là web đã đăng nhập)."""
+        """🖥 Màn hình: WebSocket của noVNC ↔ VNC màn hình máy này (desk_conn), cửa vào duy nhất là web đã đăng nhập."""
         origin = urllib.parse.urlparse(self.headers.get("Origin", "")).netloc
         if origin and origin not in (self.headers.get("Host"), PORTAL):  # trang lạ không mở được màn hình bằng cookie của bạn
             return self.reply(403, {"error": "sai nguồn"})
         try:
-            vnc = socket.create_connection(("127.0.0.1", DESK_PORT), timeout=5)
+            vnc, hello = desk_conn()
+        except RuntimeError as e:
+            return self.reply(503, {"error": str(e)})
         except OSError:
             return self.reply(503, {"error": "máy chưa bật màn hình từ xa (Linux: ./install.sh --desk)"})
         acc = base64.b64encode(hashlib.sha1((self.headers.get("Sec-WebSocket-Key", "") + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest())
@@ -2408,6 +2442,8 @@ class Web(BaseHTTPRequestHandler):
                          + (f"\r\nSec-WebSocket-Protocol: {proto}".encode() if proto else b"") + b"\r\n\r\n")
         vnc.settimeout(None)
         sock, self.close_connection = self.connection, True
+        if hello:
+            sock.sendall(ws_frame(hello))
 
         def down():  # VNC → trình duyệt; chỉ luồng này ghi vào socket trình duyệt
             try:

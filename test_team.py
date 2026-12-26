@@ -272,8 +272,10 @@ if os.geteuid():  # file được phép xem nhưng hệ điều hành chặn đ�
     locked = team.UPLOADS / "khoa.txt"; locked.write_text("x"); locked.chmod(0)
     code, body, _ = call(f"/api/file?path={locked}", cookie=ck)
     assert code == 403 and "gửi lại" in body["error"], (code, body)
-# 🖥 Màn hình: WebSocket ↔ VNC (VNC giả trả lại đúng byte nhận được); không cookie hoặc trang lạ thì không mở được
-vnc = team.socket.socket(); vnc.bind(("127.0.0.1", 0)); vnc.listen(4); team.DESK_PORT = vnc.getsockname()[1]
+# 🖥 Màn hình: WebSocket ↔ VNC qua unix socket của máy này (VNC giả trả lại đúng byte nhận được); không cookie hoặc trang lạ thì không mở được
+desk_dir = Path(tempfile.mkdtemp()); team.DESK_SOCK = desk_dir / "vnc.sock"
+assert call("/api/desk", cookie=ck)[1] == {"on": False}  # chưa bật
+vnc = team.socket.socket(team.socket.AF_UNIX); vnc.bind(str(team.DESK_SOCK)); vnc.listen(4)
 def echo():
     c, _ = vnc.accept(); c.sendall(b"RFB 003.008\n")
     while d := c.recv(65536):
@@ -304,8 +306,11 @@ assert got == big
 c.sendall(bytes([0x88, 0x80]) + mask); c.close()
 assert call("/api/desk", cookie=ck)[1] == {"on": True}
 assert call("/novnc/../../../.env", cookie=ck)[0] == call("/novnc/x.css", cookie=ck)[0] == 404
-vnc.close()
+vnc.close(); team.DESK_SOCK.unlink()
 assert call("/api/desk", cookie=ck)[1] == {"on": False}
+team.DESK_SOCK.write_text("x")  # không phải socket (vd file ai đó đặt sẵn): báo lỗi, không nối
+assert call("/api/desk", cookie=ck)[1]["err"].startswith(str(team.DESK_SOCK))
+assert ws(ck, "http://127.0.0.1")[1].readline().split()[1] == b"503"
 print("ok desk")
 team.say("tin bot", [[team.btn("✅", "ok")]])
 new = call(f"/api/state?since={st['offset']}&gen={st['gen']}", cookie=ck)[1]["chat"]
@@ -714,6 +719,22 @@ assert got[-1] == "ok"
 team.to_main, team.say, team.chatlog, team.dispatch_cmd = real
 print("ok reply")
 
+# ảnh gửi qua Telegram: tải về trước rồi mới ghi chat, có đường dẫn để web hiện ảnh; tải hỏng thì ghi chữ + báo lỗi
+logs, got, img = [], [], TMP / "20261226-094318-file_3.jpg"
+img.write_bytes(b"\xff\xd8x")
+real = team.chatlog, team.to_main, team.save_upload, team.sysmsg, team.CHAT_ID, team.ALLOWED
+team.chatlog, team.to_main, team.sysmsg = (lambda **e: logs.append(e)), got.append, (lambda t: got.append("⚙️ " + t))
+team.CHAT_ID, team.ALLOWED, team.save_upload = "5", {9}, (lambda m: img)
+tele = {"message": {"chat": {"id": 5}, "from": {"id": 9}, "photo": [{"file_id": "a"}], "caption": "xem lỗi này"}}
+team.handle(tele)
+assert logs[-1] == {"kind": "file", "path": str(img.resolve()), "html": "xem lỗi này", "via": "tele", "user": True}, logs
+assert got[-1] == f"xem lỗi này\n(Người dùng gửi file: {img})", got
+team.save_upload = lambda m: (_ for _ in ()).throw(OSError("quá 20MB"))
+team.handle(tele)
+assert logs[-1] == {"kind": "user", "html": "xem lỗi này\n📎 ảnh", "via": "tele"} and "quá 20MB" in got[-1], (logs, got)
+team.chatlog, team.to_main, team.save_upload, team.sysmsg, team.CHAT_ID, team.ALLOWED = real
+print("ok tele file")
+
 # Zalo: đầu mối nhắn = như Telegram; trả lời trợ lý / file tới Zalo khi đã ghép; agent đọc/gửi theo quyền
 import contextlib, io as _io
 team.ZALO.mkdir(parents=True, exist_ok=True)
@@ -740,6 +761,8 @@ f = TMP / "anh.jpg"; f.write_bytes(b"x")
 team.zalo_in({"text": "xem ảnh", "url": f.as_uri(), "file": "", "type": "chat.photo"})
 up = Path(got[-1].split("(Người dùng gửi file: ")[1].rstrip(")"))
 assert got[-1].startswith("xem ảnh\n") and up.read_bytes() == b"x" and up.parent == team.UPLOADS, got[-1]
+last = [e for e in said if isinstance(e, dict)][-1]  # web hiện ảnh như Telegram
+assert last == {"kind": "file", "path": str(up.resolve()), "html": "xem ảnh", "via": "zalo", "user": True}, last
 team.route("main", ["user"], "Đề xuất làm slide\n" + team.CONFIRM, "xong", 0, 1)
 team.time.sleep(0.2)  # route gửi Zalo ở luồng nền
 assert tells[-1][1]["text"].endswith("Nhắn «ok» để làm, «hủy» để bỏ.") and team.CONFIRM not in tells[-1][1]["text"], tells[-1]

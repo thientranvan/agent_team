@@ -84,7 +84,8 @@ function connect() {
     try {
       const r = await fetch("api/desk", {cache: "no-store"});
       if (r.status === 401) return say("Phiên đăng nhập web đã hết: mở lại trang quản trị để đăng nhập", true);
-      if (r.ok && !(await r.json()).on) why = "Máy chưa bật màn hình từ xa (Linux: chạy ./install.sh --desk trên máy)";
+      const j = r.ok ? await r.json() : {on: true};
+      if (!j.on) why = j.err || "Máy chưa bật màn hình từ xa (Linux: chạy ./install.sh --desk trên máy)";
     } catch (_) { why = "Không tới được máy (mất mạng hoặc máy tắt)"; }
     ok = false;
     say(why + " · thử lại sau 3 giây…", true);

@@ -210,6 +210,7 @@ body.offline .banner{display:block}
 .mine .meta{color:rgba(255,255,255,.75)}
 .file{display:flex;align-items:center;gap:10px;padding:6px 4px 6px 0;text-decoration:none;color:inherit}
 .file-ico{font-size:26px} .file-name{font-weight:600;overflow-wrap:anywhere}
+.thumb{display:block;max-width:min(260px,100%);max-height:320px;border-radius:10px;object-fit:contain;background:rgba(0,0,0,.25)}
 .kb{display:flex;flex-direction:column;gap:5px;margin-top:5px}
 .kb-row{display:flex;gap:5px}
 .kb-row button{flex:1;border:1px solid rgba(62,232,255,.3);border-radius:11px;padding:8px 10px;cursor:pointer;background:rgba(62,232,255,.08);color:var(--text);font-size:13px;transition:all .15s}
@@ -502,12 +503,16 @@ function fillMsg(el, e) {
   if (e.kind === "file" && e.path) {
     const name = e.path.split("/").pop(), a = document.createElement("a");
     a.className = "file"; a.href = fileUrl(e.copy || e.path); a.target = "_blank"; a.rel = "noopener";
-    a.innerHTML = `<span class="file-ico">${fileIcon(name)}</span><span class="file-name">${esc(name)}</span>`;
+    if (/\.(jpe?g|png|gif|webp|bmp)$/i.test(name)) {  // ảnh: hiện ảnh thu nhỏ, bấm mở ảnh lớn ở tab mới
+      const im = new Image(); im.className = "thumb"; im.alt = name; im.title = "Bấm để xem ảnh lớn"; im.src = a.href;
+      im.onload = () => { if (stuck) toBottom(); };  // ảnh tải xong khung cao thêm: vẫn bám đáy
+      a.append(im);
+    } else a.innerHTML = `<span class="file-ico">${fileIcon(name)}</span><span class="file-name">${esc(name)}</span>`;
     b.append(a);
   }
   if (e.html) { const body = document.createElement("div"); body.className = "body"; body.append(safe(e.html)); b.append(body); }
   const meta = document.createElement("div"); meta.className = "meta";
-  meta.textContent = (e.via ? (e.via === "web" ? "WEB · " : "TELEGRAM · ") : "") + hhmm(e.t);
+  meta.textContent = ({web: "WEB · ", zalo: "ZALO · "}[e.via] || (e.via ? "TELEGRAM · " : "")) + hhmm(e.t);
   const rb = document.createElement("button"); rb.className = "rep"; rb.type = "button"; rb.textContent = "↩"; rb.title = "Trả lời tin này (bôi đen một đoạn trước thì trích đúng đoạn đó)"; rb.setAttribute("aria-label", "Trả lời tin này");
   rb.onclick = () => replyTo(b); meta.append(rb);
   b.append(meta); el.append(b);
@@ -562,7 +567,7 @@ msgsEl.addEventListener("scroll", () => {
 let quote = null;  // {reply: cả tin, quote: đoạn bôi đen}
 function replyTo(b) {
   const sel = getSelection(), part = sel && !sel.isCollapsed && b.contains(sel.anchorNode) ? sel.toString().trim() : "";
-  const whole = ($(".body", b)?.innerText || $(".file-name", b)?.textContent || "").trim();
+  const whole = ($(".body", b)?.innerText || $(".file-name", b)?.textContent || $(".thumb", b)?.alt || "").trim();
   if (!whole) return;
   quote = {reply: whole.slice(0, 2000), quote: part.slice(0, 1000)};
   $("#reply-text").textContent = (part || whole).replace(/\s+/g, " ").slice(0, 160);
