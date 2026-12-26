@@ -2430,38 +2430,58 @@ def desk_x():
                 continue
     return None
 
-def clip_cmd(write):
-    """Lệnh đặt/đọc bộ nhớ tạm của màn hình đang điều khiển (chữ UTF-8). Không dùng bộ nhớ tạm của VNC: x11vnc 0.9.16 chỉ giữ
-    được sau khi client nối 8 giây, trả TARGETS sai kiểu nên terminal (VTE) không dán được, và RFB chỉ có Latin-1 (mất chữ có dấu)."""
+def clip_env():
+    """env để xclip đọc/đặt đúng bộ nhớ tạm của phiên X đang hiện (Linux); macOS: None (pbcopy/pbpaste). Không dùng bộ nhớ tạm của VNC:
+    x11vnc 0.9.16 chỉ giữ được sau khi client nối 8 giây, trả TARGETS sai kiểu nên terminal (VTE) không dán được, RFB chỉ có Latin-1."""
     if sys.platform == "darwin":
-        return [["pbcopy"]] if write else [["pbpaste"]], None
+        return None
     x = desk_x()
     if not x:
         raise ValueError("màn hình đang hiện không phải phiên làm việc của bạn (vd màn hình đăng nhập): gõ tay")
     if not shutil.which("xclip"):
         raise ValueError("máy thiếu xclip: chạy lại ./install.sh --desk")
-    env = dict(os.environ, DISPLAY=x[0], **({"XAUTHORITY": x[1]} if x[1] else {}))
-    if write:  # cả CLIPBOARD (Ctrl+V, Ctrl+Shift+V) lẫn PRIMARY (Shift+Insert, chuột giữa)
-        return [["xclip", "-selection", s, "-t", "UTF8_STRING"] for s in ("clipboard", "primary")], env
-    return [["xclip", "-o", "-selection", "clipboard", "-t", t] for t in ("UTF8_STRING", "STRING")], env
+    return dict(os.environ, DISPLAY=x[0], **({"XAUTHORITY": x[1]} if x[1] else {}))
+
+def xclip_out(target, env):
+    """Nội dung CLIPBOARD ở dạng target (UTF8_STRING, image/png, text/uri-list, TARGETS...); không có thì None."""
+    with suppress(subprocess.TimeoutExpired):
+        r = subprocess.run(["xclip", "-o", "-selection", "clipboard", "-t", target], capture_output=True, timeout=3, env=env)
+        if r.returncode == 0:
+            return r.stdout
+    return None
+
+def clip_files(env):
+    """File chép trong trình quản lý file (Nautilus...): file thật trên máy đang nằm trong bộ nhớ tạm (text/uri-list), bỏ thư mục."""
+    raw = (xclip_out("text/uri-list", env) or b"").decode("utf-8", "replace")
+    paths = [Path(urllib.parse.unquote(urllib.parse.urlparse(l.strip()).path)) for l in raw.splitlines() if l.startswith("file://")]
+    return [x for x in paths if x.is_file()]
 
 def desk_clip(q=None):
-    """Chữ trong bộ nhớ tạm máy này (máy kia sao chép gì thì trang desk lấy về bộ nhớ tạm máy người dùng)."""
-    cmds, env = clip_cmd(False)
-    for c in cmds:
-        with suppress(subprocess.TimeoutExpired):
-            r = subprocess.run(c, capture_output=True, timeout=2, env=env)
-            if r.returncode == 0:
-                return {"text": r.stdout.decode("utf-8", "replace")[:2**20]}
-    return {"text": ""}
+    """Bộ nhớ tạm máy này: chữ, ảnh (chỉ báo loại + dấu nhận biết; lấy ảnh ở /api/desk/clip/image) hay file (tải ở /api/desk/download).
+    ponytail: ảnh được đọc lại mỗi lần hỏi (trang desk hỏi 2 giây/lần khi đang mở) để biết ảnh mới; ảnh lớn mà chậm thì dùng XFixes báo đổi."""
+    env = clip_env()
+    if env is None:  # ponytail: macOS mới có chữ (pbpaste); ảnh/file cần osascript
+        r = subprocess.run(["pbpaste"], capture_output=True, timeout=3)
+        return {"kind": "text", "text": r.stdout.decode("utf-8", "replace")[:2**20]}
+    targets = set((xclip_out("TARGETS", env) or b"").decode("utf-8", "replace").split())
+    if "text/uri-list" in targets and (fs := clip_files(env)):
+        return {"kind": "files", "sig": "f:" + "|".join(map(str, fs)),
+                "files": [{"name": x.name, "size": x.stat().st_size, "path": str(x)} for x in fs]}
+    img = "image/png" if "image/png" in targets else next((t for t in sorted(targets) if t.startswith("image/")), None)
+    if img and (data := xclip_out(img, env)):
+        return {"kind": "image", "type": img, "size": len(data), "sig": "i:" + hashlib.sha1(data).hexdigest()}
+    for t in ("UTF8_STRING", "STRING"):
+        if (data := xclip_out(t, env)) is not None:
+            return {"kind": "text", "text": data.decode("utf-8", "replace")[:2**20]}
+    return {"kind": "text", "text": ""}
 
 def desk_clip_set(d):
     """Đặt chữ người dùng dán (Ctrl+V trên màn hình, hộp 📋) vào bộ nhớ tạm máy này; trang desk gửi tiếp tổ hợp phím dán."""
-    text = str(d.get("text") or "")[:2**20]
-    cmds, env = clip_cmd(True)
-    for c in cmds:  # xclip tự chạy nền giữ chữ tới khi có ứng dụng khác sao chép
+    text, env = str(d.get("text") or "")[:2**20], clip_env()
+    cmds = [["pbcopy"]] if env is None else [["xclip", "-selection", s, "-t", "UTF8_STRING"] for s in ("clipboard", "primary")]
+    for c in cmds:  # cả CLIPBOARD (Ctrl+V, Ctrl+Shift+V) lẫn PRIMARY (Shift+Insert, chuột giữa); xclip tự chạy nền giữ chữ
         subprocess.run(c, input=text.encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, env=env)
-    if sys.platform != "darwin" and desk_clip()["text"] != text:
+    if env is not None and desk_clip().get("text") != text:
         raise ValueError("chưa đặt được bộ nhớ tạm của máy")
     return {"ok": True}
 
@@ -2616,6 +2636,23 @@ class Web(BaseHTTPRequestHandler):
                 if p.suffix != ".js" or not p.is_relative_to(NOVNC) or not p.is_file():
                     return self.reply(404, {"error": "không có"})
                 return self.reply(200, p.read_bytes(), "text/javascript; charset=utf-8")
+            if u.path == "/api/desk/clip/image":  # ảnh máy kia vừa chép: trang desk đưa vào bộ nhớ tạm máy người dùng
+                c = desk_clip()
+                if c["kind"] != "image":
+                    raise ValueError("bộ nhớ tạm của máy không còn ảnh")
+                return self.reply(200, xclip_out(c["type"], clip_env()) or b"", c["type"])
+            if u.path == "/api/desk/download":  # file chép trong trình quản lý file của máy: chỉ tải được đúng file đang trong bộ nhớ tạm
+                p = Path(q.get("path", ""))
+                if p not in clip_files(clip_env()):
+                    return self.reply(403, {"error": "file không còn trong bộ nhớ tạm của máy"})
+                self.send_response(200)
+                for k, v in [("Content-Type", "application/octet-stream"), ("Content-Length", str(p.stat().st_size)), ("Cache-Control", "no-store"),
+                             ("Content-Disposition", f"attachment; filename*=UTF-8''{urllib.parse.quote(p.name)}"), *SEC]:
+                    self.send_header(k, v)
+                self.end_headers()
+                with open(p, "rb") as f:
+                    shutil.copyfileobj(f, self.wfile, 2**20)
+                return
             if u.path == "/api/file":
                 p = Path(q.get("path", "")).expanduser().resolve()
                 if not servable(p):

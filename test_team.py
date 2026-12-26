@@ -327,16 +327,34 @@ runs, real_run, real_x, real_which = [], team.subprocess.run, team.desk_x, team.
 team.shutil.which = lambda c: "/usr/bin/" + c
 team.desk_x = lambda: (":7", "/run/user/1/gdm/Xauthority")
 held = {}
-def fake_run(c, input=None, **k):
+def fake_run(c, input=None, **k):  # xclip giả: -o -t TARGETS / UTF8_STRING / image/png / text/uri-list
     runs.append((c, input, k.get("env", {}).get("DISPLAY")))
     if "-o" in c:
-        return types.SimpleNamespace(returncode=0, stdout=held.get("clipboard", b""))
+        t = c[c.index("-t") + 1]
+        v = held.get("TARGETS", b"UTF8_STRING") if t == "TARGETS" else held.get(t, held.get("clipboard", b"") if t in ("UTF8_STRING", "STRING") else None)
+        return types.SimpleNamespace(returncode=0 if v is not None else 1, stdout=v or b"")
     held[c[2]] = input
     return types.SimpleNamespace(returncode=0, stdout=b"")
 team.subprocess.run = fake_run
 assert team.desk_clip_set({"text": "Tiếng Việt"}) == {"ok": True}
 assert [r[0][:3] for r in runs[:2]] == [["xclip", "-selection", "clipboard"], ["xclip", "-selection", "primary"]], runs
 assert runs[0][1] == "Tiếng Việt".encode() and runs[0][2] == ":7" and team.desk_clip()["text"] == "Tiếng Việt", runs
+# máy kia chép ảnh: báo loại + dấu nhận biết, lấy ảnh ở /api/desk/clip/image; chép file trong Nautilus: danh sách file, chỉ tải được đúng file đó
+held.update({"TARGETS": b"TARGETS\nimage/png\n", "image/png": b"\x89PNGanh"})
+c = team.desk_clip()
+assert c["kind"] == "image" and c["type"] == "image/png" and c["size"] == 7 and c["sig"].startswith("i:"), c
+with urllib.request.urlopen(urllib.request.Request(base + "/api/desk/clip/image", headers={"Cookie": ck})) as r:
+    assert r.read() == b"\x89PNGanh" and r.headers["Content-Type"] == "image/png"
+f1 = TMP / "bao cao thử.pdf"; f1.write_bytes(b"%PDF")
+held.update({"TARGETS": b"x-special/gnome-copied-files\ntext/uri-list\n", "text/uri-list": f"file://{urllib.parse.quote(str(f1))}\r\nfile:///khong/co\r\n".encode()})
+c = team.desk_clip()
+assert c["kind"] == "files" and c["files"] == [{"name": f1.name, "size": 4, "path": str(f1)}], c
+with urllib.request.urlopen(urllib.request.Request(base + "/api/desk/download?path=" + urllib.parse.quote(str(f1)), headers={"Cookie": ck})) as r:
+    assert r.read() == b"%PDF" and "attachment" in r.headers["Content-Disposition"]
+try:
+    urllib.request.urlopen(urllib.request.Request(base + "/api/desk/download?path=/etc/passwd", headers={"Cookie": ck})); raise AssertionError("tải file ngoài bộ nhớ tạm")
+except urllib.error.HTTPError as e:
+    assert e.code == 403
 team.desk_x = lambda: None
 try:
     team.desk_clip_set({"text": "x"}); raise AssertionError("màn hình đăng nhập: phải báo lỗi")

@@ -33,6 +33,7 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end}
   <a href="./" title="Về trang quản trị">← <span class="lbl">Quản trị</span></a>
   <span id="st" role="status">Đang kết nối…</span>
   <button id="b-kbd" title="Hiện bàn phím (điện thoại)">⌨<span class="lbl"> Bàn phím</span></button>
+  <button id="b-get" hidden title="Tải về máy bạn file máy kia vừa chép">📥<span class="lbl"> Tải về</span> <span id="n-get"></span></button>
   <button id="b-paste" title="Gửi chữ vào bộ nhớ tạm của máy, hoặc lấy chữ máy vừa sao chép">📋<span class="lbl"> Dán chữ</span></button>
   <button id="b-cad" title="Gửi Ctrl+Alt+Del">Ctrl+Alt+Del</button>
   <button id="b-view" title="Chỉ xem, không điều khiển">👁<span class="lbl"> Chỉ xem</span></button>
@@ -104,19 +105,38 @@ $("d-cred").addEventListener("close", () => {
    RFB chỉ có Latin-1 nên mất chữ có dấu). Gateway đặt/đọc thẳng bộ nhớ tạm của máy (UTF-8), trang gửi tiếp tổ hợp phím dán. */
 const post = (path, body, headers = {}) => fetch(path, {method: "POST", body, headers: {"X-Team": "1", ...headers}})
   .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "Lỗi " + r.status); return j; });
-let lastClip = null;  // chữ đang có trong bộ nhớ tạm máy kia (đã biết): chỉ báo về khi đổi
+let lastSig = null;  // bộ nhớ tạm máy kia đã biết (chữ / dấu ảnh / danh sách file): chỉ đưa về khi đổi
+let gets = [];  // file máy kia vừa chép, chờ bấm 📥
+function offer(list, what) {
+  gets = list; $("n-get").textContent = list.length > 1 ? list.length : "";
+  $("b-get").hidden = !list.length; $("b-get").title = "Tải về: " + list.map(x => x.name).join(", ");
+  if (list.length) say(`Máy kia vừa chép ${what}: bấm 📥 để tải về`);
+}
+$("b-get").onclick = async () => {  // tải lần lượt (Chrome có thể hỏi cho phép tải nhiều file một lần)
+  for (const x of gets) { const a = document.createElement("a"); a.href = x.url; a.download = x.name; a.click(); await new Promise(r => setTimeout(r, 400)); }
+  offer([]); say("Đã tải về thư mục Tải xuống của trình duyệt"); rfb.focus();
+};
 async function pullClip(first) {
   try {
     const r = await fetch("api/desk/clip", {cache: "no-store"});
     if (!r.ok) return;
-    const {text} = await r.json();
-    if (first) return void (lastClip = text);  // mới nối: không ghi đè bộ nhớ tạm máy bạn bằng chữ cũ của máy kia
-    if (!text || text === lastClip) return;
-    lastClip = text; $("clip").value = text;
-    await navigator.clipboard.writeText(text).then(() => say("Chữ máy kia vừa sao chép đã về bộ nhớ tạm máy bạn"),
+    const c = await r.json(), sig = c.kind === "text" ? "t:" + c.text : c.sig;
+    if (first || sig === lastSig) return void (lastSig = sig);  // mới nối: không ghi đè bộ nhớ tạm máy bạn bằng thứ cũ của máy kia
+    lastSig = sig;
+    if (c.kind === "files") return offer(c.files.map(f => ({name: f.name, url: "api/desk/download?path=" + encodeURIComponent(f.path)})), c.files.length + " file");
+    if (c.kind === "image") {  // Chrome chỉ cho chép ảnh PNG vào bộ nhớ tạm; không được thì cho tải về
+      const b = await (await fetch("api/desk/clip/image", {cache: "no-store"})).blob();
+      return navigator.clipboard.write([new ClipboardItem({[b.type]: b})]).then(() => say("Ảnh máy kia vừa chép đã về bộ nhớ tạm máy bạn"),
+        () => offer([{name: "anh-may-kia." + (b.type.split("/")[1] || "png"), url: URL.createObjectURL(b)}], "ảnh (trình duyệt không cho chép ảnh)"));
+    }
+    if (!c.text) return;
+    $("clip").value = c.text;
+    await navigator.clipboard.writeText(c.text).then(() => say("Chữ máy kia vừa sao chép đã về bộ nhớ tạm máy bạn"),
       () => say("Máy kia vừa sao chép chữ: mở 📋 để lấy (trình duyệt không cho tự chép)"));
   } catch (_) {}
 }
+// x11vnc chỉ báo khi máy kia chép chữ; ảnh, file thì hỏi lại 2 giây/lần, chỉ khi đang xem trang này
+setInterval(() => { if (ok && !document.hidden && document.hasFocus()) pullClip(); }, 2000);
 function sendPaste(term) {  // Ctrl+V, terminal Ctrl+Shift+V (x11vnc gõ theo keysym: có Shift phải gửi "V" hoa, gửi "v" thường nó tự nhả Shift)
   const [ctrl, shift, v] = [0xffe3, 0xffe1, term ? 0x56 : 0x76];
   rfb.sendKey(ctrl, "ControlLeft", true); if (term) rfb.sendKey(shift, "ShiftLeft", true);
@@ -125,7 +145,7 @@ function sendPaste(term) {  // Ctrl+V, terminal Ctrl+Shift+V (x11vnc gõ theo ke
 }
 async function pasteText(text, term) {
   if (text) {
-    try { await post("api/desk/clip", JSON.stringify({text}), {"Content-Type": "application/json"}); lastClip = text; }
+    try { await post("api/desk/clip", JSON.stringify({text}), {"Content-Type": "application/json"}); lastSig = "t:" + text; }
     catch (e) { return say("Chưa dán được: " + e.message, true); }
   }
   sendPaste(term);
@@ -143,7 +163,13 @@ addEventListener("keyup", e => { if (e.code === "KeyV" && document.activeElement
 trap.addEventListener("paste", e => {
   e.preventDefault(); clearTimeout(trapTimer);
   const t = trapTerm; trapTerm = null; rfb.focus();
-  pasteText(e.clipboardData.getData("text/plain"), t);
+  const files = [...e.clipboardData.files];  // ảnh chụp màn hình, file chép trong trình quản lý file (nếu trình duyệt đưa ra): lưu vào ~/Downloads máy kia
+  if (files.length) return sendFiles(files);
+  const text = e.clipboardData.getData("text/plain");
+  // có thứ trong bộ nhớ tạm mà không phải chữ hay file trình duyệt đưa ra (vd file chép trong Nautilus: Chrome Linux không đưa): không gửi
+  // Ctrl+V kẻo máy kia dán thứ của nó; bộ nhớ tạm trống thì gửi để dán thứ máy kia đang có
+  if (!text && e.clipboardData.types.length) return say("Trình duyệt không cho trang lấy thứ bạn vừa chép (file chép trong trình quản lý file?): kéo thả file vào màn hình", true);
+  pasteText(text, t);
 });
 $("b-paste").onclick = () => $("d-paste").showModal();
 $("d-paste").addEventListener("close", () => {
@@ -154,17 +180,17 @@ $("d-paste").addEventListener("close", () => {
 const scr = $("screen");
 scr.addEventListener("dragover", e => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); scr.classList.add("drop"); } });
 scr.addEventListener("dragleave", e => { if (!scr.contains(e.relatedTarget)) scr.classList.remove("drop"); });
-scr.addEventListener("drop", async e => {
-  e.preventDefault(); scr.classList.remove("drop");
+scr.addEventListener("drop", e => { e.preventDefault(); scr.classList.remove("drop"); sendFiles([...e.dataTransfer.files]); });
+async function sendFiles(files) {
   const saved = [];
-  for (const f of e.dataTransfer.files) {
+  for (const f of files) {
     if (f.size > 50 * 1048576) { say(`${f.name}: lớn hơn 50MB, chưa gửi được`, true); continue; }
     say(`Đang gửi ${f.name}…`);
     try { saved.push((await post("api/desk/file", f, {"X-Filename": encodeURIComponent(f.name)})).saved); }
     catch (err) { say(`${f.name}: ${err.message}`, true); }
   }
   if (saved.length) say("Đã lưu vào máy: " + saved.join(", "));
-});
+}
 $("b-cad").onclick = () => ok && rfb.sendCtrlAltDel();
 $("b-view").onclick = e => { const on = e.currentTarget.classList.toggle("on"); rfb.viewOnly = on; say(ok ? "Đã kết nối" + (on ? " · chỉ xem" : "") : st.textContent); };
 $("b-fit").onclick = e => { const on = e.currentTarget.classList.toggle("on"); rfb.scaleViewport = on; rfb.clipViewport = rfb.dragViewport = !on; };
