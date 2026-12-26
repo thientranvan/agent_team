@@ -311,6 +311,38 @@ assert call("/api/desk", cookie=ck)[1] == {"on": False}
 team.DESK_SOCK.write_text("x")  # không phải socket (vd file ai đó đặt sẵn): báo lỗi, không nối
 assert call("/api/desk", cookie=ck)[1]["err"].startswith(str(team.DESK_SOCK))
 assert ws(ck, "http://127.0.0.1")[1].readline().split()[1] == b"503"
+# kéo thả file vào màn hình: lưu ~/Downloads, giữ tên (cả tiếng Việt), không ghi đè, không thoát ra ngoài thư mục
+real_home = team.Path.home
+team.Path.home = staticmethod(lambda: TMP / "home")
+code, r1, _ = (lambda r: (r.status, json.loads(r.read()), None))(urllib.request.urlopen(urllib.request.Request(
+    base + "/api/desk/file", b"abc", {"Cookie": ck, "X-Team": "1", "X-Filename": urllib.parse.quote("Báo cáo.pdf")})))
+r2 = team.desk_file(b"xyz", {"X-Filename": urllib.parse.quote("../../Báo cáo.pdf")})
+r3 = team.desk_file(b"", {"X-Filename": urllib.parse.quote(".bashrc")})
+dl = TMP / "home" / "Downloads"
+assert code == 200 and r1["saved"] == str(dl / "Báo cáo.pdf") and r2["saved"] == str(dl / "Báo cáo (2).pdf"), (r1, r2)
+assert (dl / "Báo cáo.pdf").read_bytes() == b"abc" and (dl / "Báo cáo (2).pdf").read_bytes() == b"xyz" and r3["saved"] == str(dl / "bashrc"), r3
+team.Path.home = real_home
+# bộ nhớ tạm: đặt chữ (UTF-8) vào CLIPBOARD + PRIMARY của đúng phiên X đang hiện; màn hình không phải của mình thì báo lỗi
+runs, real_run, real_x, real_which = [], team.subprocess.run, team.desk_x, team.shutil.which
+team.shutil.which = lambda c: "/usr/bin/" + c
+team.desk_x = lambda: (":7", "/run/user/1/gdm/Xauthority")
+held = {}
+def fake_run(c, input=None, **k):
+    runs.append((c, input, k.get("env", {}).get("DISPLAY")))
+    if "-o" in c:
+        return types.SimpleNamespace(returncode=0, stdout=held.get("clipboard", b""))
+    held[c[2]] = input
+    return types.SimpleNamespace(returncode=0, stdout=b"")
+team.subprocess.run = fake_run
+assert team.desk_clip_set({"text": "Tiếng Việt"}) == {"ok": True}
+assert [r[0][:3] for r in runs[:2]] == [["xclip", "-selection", "clipboard"], ["xclip", "-selection", "primary"]], runs
+assert runs[0][1] == "Tiếng Việt".encode() and runs[0][2] == ":7" and team.desk_clip()["text"] == "Tiếng Việt", runs
+team.desk_x = lambda: None
+try:
+    team.desk_clip_set({"text": "x"}); raise AssertionError("màn hình đăng nhập: phải báo lỗi")
+except ValueError as e:
+    assert "gõ tay" in str(e)
+team.subprocess.run, team.desk_x, team.shutil.which = real_run, real_x, real_which
 print("ok desk")
 team.say("tin bot", [[team.btn("✅", "ok")]])
 new = call(f"/api/state?since={st['offset']}&gen={st['gen']}", cookie=ck)[1]["chat"]

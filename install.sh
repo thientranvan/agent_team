@@ -13,7 +13,9 @@ if [ "$1" = "--desk" ]; then  # VNC không mở cổng mạng nào: cửa vào d
     exit 0
   fi
   GW=${SUDO_USER:-$(id -un)}  # user chạy Agent Team: chỉ user này nối được vào màn hình
-  command -v x11vnc >/dev/null 2>&1 || sudo apt-get install -y --no-install-recommends x11vnc
+  for p in x11vnc xclip; do  # xclip: bộ nhớ tạm UTF-8 cho 🖥 Màn hình (dán Ctrl+V, chữ máy kia sao chép)
+    command -v $p >/dev/null 2>&1 || sudo apt-get install -y --no-install-recommends $p
+  done
   { printf '#!/bin/sh\nGW=%s\n' "$GW"; cat <<'DESK'; } | sudo tee /usr/local/bin/agent-team-desk >/dev/null
 # Agent Team · 🖥 Màn hình: x11vnc cho màn hình đang hiện trên máy (cả màn hình đăng nhập).
 # Chỉ nghe unix socket /run/agent-team-desk/vnc.sock (thư mục chỉ $GW vào được), không mở cổng TCP: cổng 5900 có thể

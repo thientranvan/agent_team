@@ -23,7 +23,8 @@ dialog input,dialog textarea{font:inherit;color:inherit;background:rgba(8,12,24,
 dialog textarea{min-height:110px;resize:vertical}
 dialog .row{display:flex;gap:8px;justify-content:flex-end}
 .hint{color:var(--muted);font-size:13px;margin:0}
-#kbd{position:fixed;left:-9999px;top:0;opacity:0;width:1px;height:1px}
+#kbd,#trap{position:fixed;left:-9999px;top:0;opacity:0;width:1px;height:1px}
+#screen.drop{outline:3px dashed var(--acc);outline-offset:-6px}
 @media (max-width:600px){header .lbl{display:none}}
 </style>
 </head>
@@ -40,11 +41,12 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end}
 </header>
 <div id="screen"></div>
 <input id="kbd" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Bàn phím gửi vào máy">
+<textarea id="trap" tabindex="-1" aria-hidden="true"></textarea>
 
 <dialog id="d-paste"><form method="dialog">
-  <p class="hint">Chữ ở đây được chép vào bộ nhớ tạm của máy: bấm vào chỗ cần dán trên máy rồi nhấn Ctrl+V. Máy sao chép gì thì chữ đó cũng hiện ở đây.</p>
+  <p class="hint">Trên máy tính cứ bấm Ctrl+V (terminal: Ctrl+Shift+V) ngay trên màn hình là dán chữ của bạn sang máy kia, không cần hộp này. Hộp này cho điện thoại: gõ hoặc dán chữ, bấm vào chỗ cần dán trên máy trước, rồi chọn nút dán. Máy kia sao chép gì thì chữ đó cũng hiện ở đây.</p>
   <textarea id="clip" aria-label="Bộ nhớ tạm"></textarea>
-  <div class="row"><button value="close">Đóng</button><button value="send" id="b-send">Gửi vào máy</button></div>
+  <div class="row"><button value="close">Đóng</button><button value="term" title="Ctrl+Shift+V">Dán vào terminal</button><button value="send" id="b-send" title="Ctrl+V">Dán</button></div>
 </form></dialog>
 
 <dialog id="d-cred"><form method="dialog" id="f-cred">
@@ -70,9 +72,9 @@ function connect() {
   rfb.scaleViewport = $("b-fit").classList.contains("on");
   rfb.clipViewport = rfb.dragViewport = !rfb.scaleViewport;
   rfb.viewOnly = $("b-view").classList.contains("on");
-  rfb.addEventListener("connect", () => { ok = true; say("Đã kết nối" + (rfb.viewOnly ? " · chỉ xem" : "")); rfb.focus(); });
+  rfb.addEventListener("connect", () => { ok = true; say("Đã kết nối" + (rfb.viewOnly ? " · chỉ xem" : "")); rfb.focus(); pullClip(true); });
   rfb.addEventListener("desktopname", e => document.title = (e.detail.name || "Màn hình") + " · Agent Team");
-  rfb.addEventListener("clipboard", e => { $("clip").value = e.detail.text; });
+  rfb.addEventListener("clipboard", () => pullClip());  // x11vnc báo máy kia vừa sao chép (chỉ Latin-1): lấy bản UTF-8 qua gateway
   rfb.addEventListener("securityfailure", e => say("Máy từ chối: " + (e.detail.reason || "sai tài khoản"), true));
   rfb.addEventListener("credentialsrequired", e => {
     $("c-user").hidden = !e.detail.types.includes("username");
@@ -98,10 +100,70 @@ $("d-cred").addEventListener("close", () => {
   rfb.sendCredentials({username: $("c-user").value, password: $("c-pass").value});
   $("c-pass").value = "";
 });
+/* Bộ nhớ tạm: không dùng đường của VNC (x11vnc 0.9.16 trả TARGETS sai kiểu nên terminal không dán được, chỉ nhận sau khi nối 8 giây,
+   RFB chỉ có Latin-1 nên mất chữ có dấu). Gateway đặt/đọc thẳng bộ nhớ tạm của máy (UTF-8), trang gửi tiếp tổ hợp phím dán. */
+const post = (path, body, headers = {}) => fetch(path, {method: "POST", body, headers: {"X-Team": "1", ...headers}})
+  .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "Lỗi " + r.status); return j; });
+let lastClip = null;  // chữ đang có trong bộ nhớ tạm máy kia (đã biết): chỉ báo về khi đổi
+async function pullClip(first) {
+  try {
+    const r = await fetch("api/desk/clip", {cache: "no-store"});
+    if (!r.ok) return;
+    const {text} = await r.json();
+    if (first) return void (lastClip = text);  // mới nối: không ghi đè bộ nhớ tạm máy bạn bằng chữ cũ của máy kia
+    if (!text || text === lastClip) return;
+    lastClip = text; $("clip").value = text;
+    await navigator.clipboard.writeText(text).then(() => say("Chữ máy kia vừa sao chép đã về bộ nhớ tạm máy bạn"),
+      () => say("Máy kia vừa sao chép chữ: mở 📋 để lấy (trình duyệt không cho tự chép)"));
+  } catch (_) {}
+}
+function sendPaste(term) {  // Ctrl+V, terminal Ctrl+Shift+V (x11vnc gõ theo keysym: có Shift phải gửi "V" hoa, gửi "v" thường nó tự nhả Shift)
+  const [ctrl, shift, v] = [0xffe3, 0xffe1, term ? 0x56 : 0x76];
+  rfb.sendKey(ctrl, "ControlLeft", true); if (term) rfb.sendKey(shift, "ShiftLeft", true);
+  rfb.sendKey(v, "KeyV", true); rfb.sendKey(v, "KeyV", false);
+  if (term) rfb.sendKey(shift, "ShiftLeft", false); rfb.sendKey(ctrl, "ControlLeft", false);
+}
+async function pasteText(text, term) {
+  if (text) {
+    try { await post("api/desk/clip", JSON.stringify({text}), {"Content-Type": "application/json"}); lastClip = text; }
+    catch (e) { return say("Chưa dán được: " + e.message, true); }
+  }
+  sendPaste(term);
+}
+// Ctrl+V / Ctrl+Shift+V (macOS: ⌘V) trên màn hình: chặn trước noVNC, để trình duyệt dán vào ô ẩn (không cần xin quyền), lấy chữ rồi mới gửi phím dán
+const trap = $("trap");
+let trapTerm = null, trapTimer;
+addEventListener("keydown", e => {
+  if (!ok || rfb.viewOnly || e.code !== "KeyV" || !(e.ctrlKey || e.metaKey) || e.altKey || !$("screen").contains(document.activeElement)) return;
+  e.stopImmediatePropagation();
+  trapTerm = e.shiftKey; trap.value = ""; trap.focus();
+  trapTimer = setTimeout(() => { if (trapTerm !== null) { const t = trapTerm; trapTerm = null; rfb.focus(); sendPaste(t); } }, 400);  // không có chữ để dán
+}, true);
+addEventListener("keyup", e => { if (e.code === "KeyV" && document.activeElement === trap) e.stopImmediatePropagation(); }, true);
+trap.addEventListener("paste", e => {
+  e.preventDefault(); clearTimeout(trapTimer);
+  const t = trapTerm; trapTerm = null; rfb.focus();
+  pasteText(e.clipboardData.getData("text/plain"), t);
+});
 $("b-paste").onclick = () => $("d-paste").showModal();
 $("d-paste").addEventListener("close", () => {
-  if ($("d-paste").returnValue === "send" && ok) { rfb.clipboardPasteFrom($("clip").value); say("Đã chép vào máy: bấm Ctrl+V ở chỗ cần dán"); }
-  rfb.focus();
+  const v = $("d-paste").returnValue; rfb.focus();
+  if ((v === "send" || v === "term") && ok) pasteText($("clip").value, v === "term");
+});
+// Kéo thả file (cả ảnh) vào màn hình: lưu vào ~/Downloads của máy đang điều khiển
+const scr = $("screen");
+scr.addEventListener("dragover", e => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); scr.classList.add("drop"); } });
+scr.addEventListener("dragleave", e => { if (!scr.contains(e.relatedTarget)) scr.classList.remove("drop"); });
+scr.addEventListener("drop", async e => {
+  e.preventDefault(); scr.classList.remove("drop");
+  const saved = [];
+  for (const f of e.dataTransfer.files) {
+    if (f.size > 50 * 1048576) { say(`${f.name}: lớn hơn 50MB, chưa gửi được`, true); continue; }
+    say(`Đang gửi ${f.name}…`);
+    try { saved.push((await post("api/desk/file", f, {"X-Filename": encodeURIComponent(f.name)})).saved); }
+    catch (err) { say(`${f.name}: ${err.message}`, true); }
+  }
+  if (saved.length) say("Đã lưu vào máy: " + saved.join(", "));
 });
 $("b-cad").onclick = () => ok && rfb.sendCtrlAltDel();
 $("b-view").onclick = e => { const on = e.currentTarget.classList.toggle("on"); rfb.viewOnly = on; say(ok ? "Đã kết nối" + (on ? " · chỉ xem" : "") : st.textContent); };
