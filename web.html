@@ -387,7 +387,7 @@ html[data-fx=off] *,html[data-fx=off] *::before,html[data-fx=off] *::after{anima
     <div class="reply-bar" id="reply-bar" hidden><span>↩</span><span class="grow" id="reply-text"></span><button type="button" class="icon-btn" id="reply-x" title="Bỏ trích dẫn" aria-label="Bỏ trích dẫn">✕</button></div>
     <form class="composer" id="composer">
       <label class="icon-btn attach" title="Gửi file (≤ 50MB)" aria-label="Gửi file">📎<input type="file" id="file" hidden></label>
-      <textarea id="input" rows="1" placeholder="Nhắn cho trợ lý…" title="Enter gửi, Shift+Enter xuống dòng"></textarea>
+      <textarea id="input" rows="1" placeholder="Nhắn cho trợ lý…" title="Enter gửi, Shift+Enter xuống dòng; dán ảnh (Ctrl+V) là gửi ảnh"></textarea>
       <button class="btn primary" type="submit">Gửi</button>
     </form>
     <div class="drop">Thả file vào đây để gửi</div>
@@ -1211,6 +1211,15 @@ $("#composer").onsubmit = async e => {
 input.addEventListener("keydown", e => { if (isSend(e)) { e.preventDefault(); $("#composer").requestSubmit(); } });
 input.addEventListener("input", autosize);
 $("#file").onchange = () => { const f = $("#file").files[0]; if (f) upload(f); $("#file").value = ""; };
+input.addEventListener("paste", async e => {  // dán ảnh (chụp màn hình, «Sao chép ảnh») là gửi luôn; có chữ thì dán chữ như cũ
+  const cd = e.clipboardData, imgs = [...(cd?.files || [])].filter(f => f.type.startsWith("image/"));
+  if (!imgs.length || cd.getData("text/plain")) return;  // chép ô Excel/Word kèm ảnh xem trước: vẫn là dán chữ
+  e.preventDefault();
+  for (const f of imgs) {  // ảnh dán thường không tên hoặc tên chung: đặt tên có đuôi đúng để khung chat hiện ảnh thu nhỏ
+    const ext = f.type.slice(6).replace("jpeg", "jpg").replace(/\W.*/, "") || "png";
+    await upload(/\.\w+$/.test(f.name) ? f : new File([f], `anh-dan.${ext}`, {type: f.type}));
+  }
+});
 const chat = $("#chat");
 chat.addEventListener("dragover", e => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); chat.classList.add("dragging"); } });
 chat.addEventListener("dragleave", e => { if (!chat.contains(e.relatedTarget)) chat.classList.remove("dragging"); });

@@ -2233,7 +2233,11 @@ def web_upload(body, headers):
     name = re.sub(r"[^\w.\-]", "_", urllib.parse.unquote(headers.get("X-Filename") or "file"))[-100:]
     text = urllib.parse.unquote(headers.get("X-Text") or "").strip()
     UPLOADS.mkdir(exist_ok=True)
-    dest = UPLOADS / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}"
+    stem, ext, n = f"{time.strftime('%Y%m%d-%H%M%S')}-{Path(name).stem}", Path(name).suffix, 1
+    dest = UPLOADS / f"{stem}{ext}"
+    while dest.exists():  # cùng giây cùng tên (dán 2 ảnh liền): không ghi đè ảnh trước
+        n += 1
+        dest = UPLOADS / f"{stem}-{n}{ext}"
     dest.write_bytes(body)
     chatlog(kind="file", path=str(dest.resolve()), html=esc(text), via="web", user=True)
     try:  # gửi sang Telegram để hai bên giống nhau

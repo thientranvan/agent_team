@@ -349,6 +349,12 @@ assert urllib.request.urlopen(req).status == 200
 team.FAILS.clear()
 team.WEB_USER = ""
 assert '"/api/' not in (team.ROOT / "web.html").read_text()  # đường dẫn tương đối: chạy được dưới agent.3ftool.com/<tên>/
+# dán 2 ảnh liền (cùng giây, cùng tên anh-dan.png): 2 file riêng, không ghi đè
+before = set(team.UPLOADS.glob("*anh-dan*"))
+for b in (b"\x89PNG1", b"\x89PNG2"):
+    team.web_upload(b, {"X-Filename": "anh-dan.png", "X-Text": ""})
+new = sorted(set(team.UPLOADS.glob("*anh-dan*")) - before)
+assert len(new) == 2 and {p.read_bytes() for p in new} == {b"\x89PNG1", b"\x89PNG2"} and all(p.suffix == ".png" for p in new), new
 srv.shutdown()
 print("ok web")
 
